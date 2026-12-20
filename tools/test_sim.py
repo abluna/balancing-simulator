@@ -2,14 +2,16 @@ import copy
 import math
 import unittest
 
-from sim import (auto_control, create_state, derive, energy, load_config, simulate, step,
-                 weight_position)
+from sim import (auto_control, create_state, derive, energy, load_config, set_wind_enabled,
+                 simulate, step, trigger_gust, weight_position, wind_force)
 
-CFG = load_config()
+BASE = load_config()
+# Most tests run in calm air; the wind tests below switch it back on explicitly.
+CFG = {**BASE, "wind": {**BASE["wind"], "enabled": False}}
 
 
-def with_cfg(**over):
-    cfg = copy.deepcopy(CFG)
+def with_cfg(base=None, **over):
+    cfg = copy.deepcopy(base or CFG)
     for section, values in over.items():
         cfg[section].update(values)
     return cfg
@@ -86,6 +88,93 @@ class SimTests(unittest.TestCase):
         want = {"x": 0.3368629991668099, "v": 0.9510955656727061, "theta": -0.30938441046315734,
                 "omega": -1.2277079598829665, "s": -0.0031514941516130076,
                 "sd": 0.017370105889065332}
+        self.assertFalse(s["fallen"])
+        for k, v in want.items():
+            self.assertAlmostEqual(s[k], v, places=9, msg=k)
+
+
+def windy(**wind):
+    return with_cfg(wind={"enabled": True, **wind})
+
+
+class WindTests(unittest.TestCase):
+    def speeds(self, cfg, seconds):
+        s, d, out = create_state(cfg), derive(cfg), []
+        for _ in range(round(seconds / cfg["physics"]["dt"])):
+            step(s, auto_control(s, cfg), cfg, d)
+            out.append(s["wind"]["speed"])
+        return out
+
+    def test_calm_baseline_has_no_wind(self):
+        self.assertTrue(all(v == 0 for v in self.speeds(CFG, 20)))
+
+    def test_schedule_reproducible_per_seed(self):
+        a, b, c = (self.speeds(windy(seed=k), 25) for k in (7, 7, 8))
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+        self.assertTrue(any(v != 0 for v in a))
+
+    def test_gust_shape(self):
+        cfg = windy(gapMin=1000, gapMax=1001)
+        s, d = create_state(cfg), derive(cfg)
+        trigger_gust(s, cfg, 1)
+        peak, dur = s["wind"]["gust"]["peak"], s["wind"]["gust"]["dur"]
+        self.assertTrue(cfg["wind"]["peakMin"] <= peak <= cfg["wind"]["peakMax"])
+        top = last = 0.0
+        for _ in range(round((dur + 0.5) / cfg["physics"]["dt"])):
+            step(s, auto_control(s, cfg), cfg, d)
+            self.assertTrue(0 <= s["wind"]["speed"] <= peak + 1e-9)
+            top, last = max(top, s["wind"]["speed"]), s["wind"]["speed"]
+        self.assertGreater(top, 0.99 * peak)
+        self.assertEqual(last, 0.0)
+
+    def test_force_quadratic_and_signed(self):
+        self.assertEqual(wind_force(0, BASE), 0)
+        self.assertGreater(wind_force(10, BASE), 0)
+        self.assertLess(wind_force(-10, BASE), 0)
+        self.assertAlmostEqual(wind_force(20, BASE) / wind_force(10, BASE), 4.0)
+
+    def test_gust_direction_pushes_tank_that_way(self):
+        for direction in (1, -1):
+            cfg = windy(gapMin=1000, gapMax=1001)
+            cfg["start"] = {"angle": 0.0}
+            s, d = create_state(cfg), derive(cfg)
+            trigger_gust(s, cfg, direction)
+            for _ in range(round(0.5 / cfg["physics"]["dt"])):
+                step(s, 0.0, cfg, d)
+            self.assertGreater(s["theta"] * direction, 0)
+
+    def test_turning_wind_off_cancels_gust(self):
+        cfg = windy(gapMin=1000, gapMax=1001)
+        s, d = create_state(cfg), derive(cfg)
+        trigger_gust(s, cfg, 1)
+        for _ in range(200):
+            step(s, 0.0, cfg, d)
+        self.assertGreater(s["wind"]["speed"], 0)
+        set_wind_enabled(s, cfg, False)
+        step(s, 0.0, cfg, d)
+        self.assertEqual(s["wind"]["speed"], 0)
+        self.assertIsNone(s["wind"]["gust"])
+
+    def test_auto_controller_survives_gusts(self):
+        for seed in (1, 2, 3, 4, 5):
+            s, _ = simulate(windy(seed=seed), 60)
+            self.assertFalse(s["fallen"], f"seed {seed} fell at t={s['t']}")
+
+    def test_golden_wind_scenario_matches_js(self):
+        cfg = windy(seed=424242)
+        s, d = create_state(cfg), derive(cfg)
+        self.assertAlmostEqual(s["wind"]["next"], 4.643539996817708, places=9)
+        dt = cfg["physics"]["dt"]
+        marks = {5.0: -1.8988724527986607, 5.8: -11.67780032114765, 6.4: -10.610513176132393,
+                 13.8: 5.348640856981727, 14.5: 10.180439060529398}
+        at = {round(m / dt): m for m in marks}
+        for i in range(round(15 / dt)):
+            step(s, auto_control(s, cfg), cfg, d)
+            if i in at:
+                self.assertAlmostEqual(s["wind"]["speed"], marks[at[i]], places=9, msg=f"speed@{at[i]}")
+        want = {"x": 0.10910661733003334, "theta": -0.019611712144134767,
+                "omega": -0.044786151798243454, "s": -0.0019327905755635083}
         self.assertFalse(s["fallen"])
         for k, v in want.items():
             self.assertAlmostEqual(s[k], v, places=9, msg=k)

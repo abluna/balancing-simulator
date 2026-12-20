@@ -1,5 +1,8 @@
 import { config } from './config.js';
-import { createState, step, autoControl, push, weightPosition, derive, clamp } from './sim.js';
+import {
+  createState, step, autoControl, push, weightPosition, derive, clamp,
+  triggerGust, setWindEnabled, windForce,
+} from './sim.js';
 
 const view = document.getElementById('view');
 const chart = document.getElementById('chart');
@@ -19,8 +22,9 @@ function setupCanvas(canvas, { w, h }) {
 const vctx = setupCanvas(view, VIEW);
 const cctx = setupCanvas(chart, CHART);
 
-const COLORS = { accent: '#7c9cff', warm: '#ffb454', water: '#5cc8ff', good: '#4ade9a', bad: '#ff6b6b', muted: '#8a93a6' };
+const COLORS = { accent: '#7c9cff', warm: '#ffb454', water: '#5cc8ff', wind: '#b79cff', good: '#4ade9a', bad: '#ff6b6b', muted: '#8a93a6' };
 
+let runs = 0;            // each reset gets a fresh gust sequence
 let state = createState(config);
 let auto = false;
 let lastAccel = 0;
@@ -32,6 +36,8 @@ addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { keys.add(e.key); e.preventDefault(); }
   else if (e.key === 'c' || e.key === 'C') toggleAuto();
   else if (e.key === 'p' || e.key === 'P') doPush();
+  else if (e.key === 'w' || e.key === 'W') toggleWind();
+  else if (e.key === 'g' || e.key === 'G') doGust();
   else if (e.key === 'r' || e.key === 'R') reset();
 });
 addEventListener('keyup', (e) => keys.delete(e.key));
@@ -39,7 +45,18 @@ addEventListener('blur', () => keys.clear());
 
 function toggleAuto() { auto = !auto; }
 function doPush() { push(state, (Math.random() < 0.5 ? -1 : 1) * config.disturbance.pushOmega); }
-function reset() { state = createState(config); history = []; trail = []; }
+function toggleWind() { setWindEnabled(state, config, !state.wind.enabled); }
+function doGust() {
+  if (!state.wind.enabled) setWindEnabled(state, config, true);
+  if (state.wind.gust) return;   // let a gust in progress finish; cutting it off would jerk the wind
+  triggerGust(state, config);
+}
+function reset() {
+  const windOn = state.wind.enabled;
+  state = createState(config, config.wind.seed + ++runs);
+  setWindEnabled(state, config, windOn);
+  history = []; trail = [];
+}
 
 // On-screen buttons (also work on touch).
 function holdButton(id, key) {
@@ -56,6 +73,8 @@ holdButton('bRight', 'ArrowRight');
 $('bAuto').addEventListener('click', toggleAuto);
 $('bPush').addEventListener('click', doPush);
 $('bReset').addEventListener('click', reset);
+$('bWind').addEventListener('click', toggleWind);
+$('bGust').addEventListener('click', doGust);
 
 function command() {
   if (auto) return autoControl(state, config);
@@ -67,7 +86,8 @@ const deg = (r) => (r * 180) / Math.PI;
 
 function record() {
   const w = weightPosition(state, config);
-  history.push({ t: state.t, deg: deg(state.theta), sl: state.s / derive(config).sMax });
+  history.push({ t: state.t, deg: deg(state.theta), sl: state.s / derive(config).sMax,
+                 wi: state.wind.speed / config.wind.peakMax });
   trail.push(w);
   if (trail.length > config.ui.trailLength) trail.shift();
   const cutoff = state.t - config.ui.historySeconds;
@@ -82,6 +102,82 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
+}
+
+// ---- Wind animation -------------------------------------------------------------------
+// Streaks blow across the stage in the wind's direction. Their speed, length and brightness
+// follow the live wind speed, so a gust visibly swells and fades with the physics.
+const streaks = Array.from({ length: 56 }, () => ({
+  x: Math.random() * VIEW.w, y: 24 + Math.random() * (VIEW.h - 120),
+  len: 0.55 + Math.random() * 0.9, spd: 0.7 + Math.random() * 0.7,
+  ph: Math.random() * Math.PI * 2, w: 1 + Math.random() * 1.6,
+}));
+let windVis = 0;      // 0..1 smoothed intensity, drives alpha/length
+let windDir = 1;      // direction the streaks travel (+1 right)
+let windClock = 0;
+
+function updateWindVisuals(dtReal) {
+  const v = state.wind.speed;
+  const target = state.wind.enabled ? clamp(Math.abs(v) / config.wind.peakMax, 0, 1) : 0;
+  windVis += (target - windVis) * Math.min(1, dtReal * 8);
+  if (Math.abs(v) > 0.2) windDir = Math.sign(v);
+  windClock += dtReal;
+  for (const s of streaks) {
+    s.x += windDir * Math.abs(v) * 32 * s.spd * dtReal;     // px/s
+    const reach = 40 + windVis * 120;
+    if (windDir > 0 && s.x - reach > VIEW.w) { s.x = -reach; s.y = 24 + Math.random() * (VIEW.h - 120); }
+    if (windDir < 0 && s.x + reach < 0) { s.x = VIEW.w + reach; s.y = 24 + Math.random() * (VIEW.h - 120); }
+  }
+}
+
+function drawWindStreaks(ctx) {
+  if (windVis < 0.02) return;
+  ctx.lineCap = 'round';
+  for (const s of streaks) {
+    const len = (24 + windVis * 130) * s.len;
+    const wig = 7 * Math.sin(s.ph + windClock * 5 + s.x * 0.015) * (0.4 + windVis);
+    const tail = s.x - windDir * len;
+    // Gradient runs tail -> head in both directions: faint tail, bright leading head.
+    const g = ctx.createLinearGradient(tail, 0, s.x, 0);
+    const a = windVis * (0.18 + 0.4 * (s.spd - 0.7) / 0.7 + 0.2);
+    g.addColorStop(0, 'rgba(190,215,255,0)');
+    g.addColorStop(1, `rgba(205,225,255,${a.toFixed(3)})`);
+    ctx.strokeStyle = g; ctx.lineWidth = s.w;
+    ctx.beginPath();
+    ctx.moveTo(tail, s.y);
+    ctx.quadraticCurveTo((tail + s.x) / 2, s.y + wig, s.x, s.y + wig * 0.35);
+    ctx.stroke();
+  }
+}
+
+/** Gust banner at the top and a force arrow pressing on the tank. */
+function drawWindOverlay(ctx, cx, cy, ppm) {
+  const v = state.wind.speed;
+  if (windVis > 0.06 && state.wind.enabled) {
+    const text = `Gust  ${v >= 0 ? '→' : '←'}  ${Math.abs(v).toFixed(0)} m/s`;
+    ctx.save();
+    ctx.globalAlpha = clamp(windVis * 2.2, 0, 1);
+    ctx.font = '600 14px ui-sans-serif, system-ui, sans-serif';
+    const w = ctx.measureText(text).width + 32;
+    const y = 18 + (1 - clamp(windVis * 3, 0, 1)) * -10;   // slides in
+    ctx.fillStyle = 'rgba(183,156,255,0.18)'; ctx.strokeStyle = 'rgba(183,156,255,0.6)'; ctx.lineWidth = 1.5;
+    roundRect(ctx, VIEW.w / 2 - w / 2, y, w, 30, 15); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e4d9ff'; ctx.textAlign = 'center';
+    ctx.fillText(text, VIEW.w / 2, y + 20);
+    ctx.restore();
+  }
+  // force arrow on the upwind side of the tank
+  const F = windForce(v, config);
+  const len = clamp(F * 6, -130, 130);
+  if (state.wind.enabled && Math.abs(len) > 5) {
+    const sgn = Math.sign(len), half = (config.tank.width * ppm) / 2 + 8;
+    const head = cx - sgn * half, tail = head - len;
+    ctx.save();
+    ctx.strokeStyle = COLORS.wind; ctx.fillStyle = COLORS.wind; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(tail, cy); ctx.lineTo(head - sgn * 9, cy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(head, cy); ctx.lineTo(head - sgn * 14, cy - 8); ctx.lineTo(head - sgn * 14, cy + 8); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
 }
 
 function drawView() {
@@ -123,6 +219,8 @@ function drawView() {
   ctx.beginPath(); ctx.moveTo(sx(-hw), oy + 20); ctx.lineTo(sx(hw), oy + 20); ctx.stroke();
   ctx.fillStyle = COLORS.bad;
   for (const side of [-1, 1]) { roundRect(ctx, sx(side * hw) - 4, oy + 8, 8, 24, 3); ctx.fill(); }
+
+  drawWindStreaks(ctx);
 
   // weight trail (fading)
   for (let i = 1; i < trail.length; i++) {
@@ -177,6 +275,8 @@ function drawView() {
   ctx.beginPath(); ctx.arc(px, oy, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
   drawTank(ctx, tipX, tipY, ppm);
+  const tc = weightPosition(state, config);
+  drawWindOverlay(ctx, sx(tc.x), sy(tc.y), ppm);
 
   // fallen banner
   if (state.fallen) {
@@ -267,7 +367,7 @@ function drawChart() {
     ctx.fillText(d + '°', 8, yOf(d) - 4);
   }
   ctx.fillStyle = COLORS.muted; ctx.textAlign = 'right';
-  ctx.fillText('stick angle (orange) · liquid slosh (blue) · last ' + config.ui.historySeconds + ' s', W - 10, 14);
+  ctx.fillText('stick angle (orange) · liquid slosh (blue) · wind (violet) · last ' + config.ui.historySeconds + ' s', W - 10, 14);
 
   if (history.length < 2) return;
   const t1 = state.t, t0 = t1 - config.ui.historySeconds;
@@ -298,6 +398,12 @@ function drawChart() {
   history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yS(h.sl)) : ctx.moveTo(xOf(h.t), yS(h.sl))));
   ctx.stroke();
 
+  // wind speed, normalised to the strongest possible gust
+  ctx.strokeStyle = 'rgba(183,156,255,0.8)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yS(h.wi)) : ctx.moveTo(xOf(h.t), yS(h.wi))));
+  ctx.stroke(); ctx.setLineDash([]);
+
   // current-value dot
   const last = history[history.length - 1];
   ctx.fillStyle = COLORS.warm;
@@ -314,6 +420,13 @@ function updateReadout() {
   $('rt').textContent = state.balancedTime.toFixed(1);
   $('ra').textContent = lastAccel.toFixed(1);
   $('rws').textContent = (state.s * 100).toFixed(1);
+  const wv = state.wind.speed, wEl = $('rwind');
+  wEl.classList.toggle('off', !state.wind.enabled);
+  wEl.textContent = !state.wind.enabled ? 'Wind off'
+    : Math.abs(wv) < 0.3 ? 'Wind calm'
+    : `Wind ${wv > 0 ? '→' : '←'} ${Math.abs(wv).toFixed(1)} m/s`;
+  $('bWind').classList.toggle('on', state.wind.enabled);
+  $('bWind').textContent = state.wind.enabled ? 'Wind: ON' : 'Wind: OFF';
   $('rmode').textContent = auto ? 'Auto-balance' : 'Manual';
   $('status').textContent = state.fallen ? 'Fallen' : 'Balancing';
   $('status').classList.toggle('fallen', state.fallen);
@@ -323,7 +436,9 @@ function updateReadout() {
 
 let last = performance.now(), acc = 0;
 function frame(now) {
-  acc += Math.min(0.05, (now - last) / 1000);
+  const realDt = Math.min(0.05, (now - last) / 1000);
+  updateWindVisuals(realDt);
+  acc += realDt;
   last = now;
   const dt = config.physics.dt;
   while (acc >= dt) {

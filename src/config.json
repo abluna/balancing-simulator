@@ -20,6 +20,18 @@
     "sloshLimit": 0.25,
     "wallRestitution": 0.2
   },
+  "wind": {
+    "enabled": true,
+    "seed": 20260101,
+    "airDensity": 1.2,
+    "dragCoeff": 1.2,
+    "peakMin": 10,
+    "peakMax": 24,
+    "durMin": 1.5,
+    "durMax": 3.5,
+    "gapMin": 4,
+    "gapMax": 9
+  },
   "start": { "angle": 0.05 },
   "controller": { "kTheta": 30, "kOmega": 8, "kX": 0.5, "kV": 2.5 },
   "disturbance": { "pushOmega": 1.2 },

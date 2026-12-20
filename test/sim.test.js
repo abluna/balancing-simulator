@@ -1,7 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { config } from '../src/config.js';
-import { createState, step, autoControl, push, weightPosition, derive, energy } from '../src/sim.js';
+import { config as base } from '../src/config.js';
+import {
+  createState, step, autoControl, push, weightPosition, derive, energy,
+  triggerGust, setWindEnabled, windForce,
+} from '../src/sim.js';
+
+// Most tests run in calm air; the wind tests below switch it back on explicitly.
+const config = { ...base, wind: { ...base.wind, enabled: false } };
 
 const run = (state, seconds, control, cfg = config) => {
   const n = Math.round(seconds / cfg.physics.dt);
@@ -15,6 +21,7 @@ const withCfg = (over) => ({
   physics: { ...config.physics, ...(over.physics || {}) },
   tank: { ...config.tank, ...(over.tank || {}) },
   start: { ...config.start, ...(over.start || {}) },
+  wind: { ...config.wind, ...(over.wind || {}) },
 });
 
 test('uncontrolled tank falls over', () => {
@@ -122,6 +129,101 @@ test('golden scenario matches the Python port', () => {
   for (let i = 0; i < Math.round(0.6 / cfg.physics.dt); i++) step(s, Math.sin(6 * s.t) * 3, cfg);
   const want = { x: 0.3368629991668099, v: 0.9510955656727061, theta: -0.30938441046315734,
                  omega: -1.2277079598829665, s: -0.0031514941516130076, sd: 0.017370105889065332 };
+  assert.equal(s.fallen, false);
+  for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
+});
+
+// ---- Wind -------------------------------------------------------------------------------
+const windy = (over = {}) => withCfg({ wind: { enabled: true, ...over } });
+const speeds = (cfg, seconds) => {
+  const s = createState(cfg), out = [];
+  for (let i = 0; i < Math.round(seconds / cfg.physics.dt); i++) {
+    step(s, autoControl(s, cfg), cfg);
+    out.push(s.wind.speed);
+  }
+  return out;
+};
+
+test('wind is off in the calm baseline', () => {
+  assert.ok(speeds(config, 20).every((v) => v === 0));
+});
+
+test('gust schedule is reproducible per seed and differs between seeds', () => {
+  const a = speeds(windy({ seed: 7 }), 25), b = speeds(windy({ seed: 7 }), 25), c = speeds(windy({ seed: 8 }), 25);
+  assert.deepEqual(a, b);
+  assert.notDeepEqual(a, c);
+  assert.ok(a.some((v) => v !== 0), 'expected at least one gust in 25 s');
+});
+
+test('a gust rises smoothly to its peak and dies away', () => {
+  const cfg = windy({ gapMin: 1000, gapMax: 1001 }); // no automatic gusts
+  const s = createState(cfg);
+  triggerGust(s, cfg, 1);
+  const { peak, dur } = s.wind.gust;
+  assert.ok(peak >= cfg.wind.peakMin && peak <= cfg.wind.peakMax);
+  assert.ok(dur >= cfg.wind.durMin && dur <= cfg.wind.durMax);
+  let max = 0, last = 0;
+  for (let i = 0; i < Math.round((dur + 0.5) / cfg.physics.dt); i++) {
+    step(s, autoControl(s, cfg), cfg);
+    assert.ok(s.wind.speed >= 0 && s.wind.speed <= peak + 1e-9);
+    max = Math.max(max, s.wind.speed); last = s.wind.speed;
+  }
+  assert.ok(max > 0.99 * peak, `peak reached ${max} of ${peak}`);
+  assert.equal(last, 0);
+  assert.equal(s.wind.gust, null);
+});
+
+test('wind force is quadratic, signed, and zero in still air', () => {
+  assert.equal(windForce(0, base), 0);
+  assert.ok(windForce(10, base) > 0 && windForce(-10, base) < 0);
+  assert.ok(Math.abs(windForce(20, base) / windForce(10, base) - 4) < 1e-9);
+});
+
+test('a gust from the left pushes the tank right, and from the right pushes it left', () => {
+  for (const dir of [1, -1]) {
+    const cfg = windy({ gapMin: 1000, gapMax: 1001 });
+    const s = createState({ ...cfg, start: { angle: 0 } });
+    triggerGust(s, cfg, dir);
+    for (let i = 0; i < Math.round(0.5 / cfg.physics.dt); i++) step(s, 0, cfg);
+    assert.ok(s.theta * dir > 0, `dir ${dir}: theta ${s.theta}`);
+  }
+});
+
+test('turning wind off cancels a gust in progress', () => {
+  const cfg = windy({ gapMin: 1000, gapMax: 1001 });
+  const s = createState(cfg);
+  triggerGust(s, cfg, 1);
+  for (let i = 0; i < 200; i++) step(s, 0, cfg);
+  assert.ok(s.wind.speed > 0);
+  setWindEnabled(s, cfg, false);
+  step(s, 0, cfg);
+  assert.equal(s.wind.speed, 0);
+  assert.equal(s.wind.gust, null);
+});
+
+test('auto controller survives a minute of gusts across several seeds', () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const cfg = windy({ seed });
+    const s = run(createState(cfg), 60, (st) => autoControl(st, cfg), cfg);
+    assert.equal(s.fallen, false, `seed ${seed} fell at t=${s.t}`);
+  }
+});
+
+// Golden wind scenario shared with tools/test_sim.py (checks the PRNG, schedule and force match).
+test('golden wind scenario matches the Python port', () => {
+  const cfg = windy({ seed: 424242 });
+  const s = createState(cfg);
+  assert.ok(Math.abs(s.wind.next - 4.643539996817708) < 1e-9);
+  const marks = { 5.0: -1.8988724527986607, 5.8: -11.67780032114765, 6.4: -10.610513176132393 ,
+                  13.8: 5.348640856981727, 14.5: 10.180439060529398 };
+  const at = Object.fromEntries(Object.keys(marks).map((m) => [Math.round(m / cfg.physics.dt), m]));
+  const dt = cfg.physics.dt;
+  for (let i = 0; i < Math.round(15 / dt); i++) {
+    step(s, autoControl(s, cfg), cfg);
+    if (at[i] !== undefined) assert.ok(Math.abs(s.wind.speed - marks[at[i]]) < 1e-9, `speed@${at[i]}: ${s.wind.speed}`);
+  }
+  const want = { x: 0.10910661733003334, theta: -0.019611712144134767, omega: -0.044786151798243454,
+                 s: -0.0019327905755635083 };
   assert.equal(s.fallen, false);
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
 });

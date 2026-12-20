@@ -10,6 +10,11 @@
 //   tank.dampingRatio     slosh damping ratio (water is lightly damped, ~0.02-0.05)
 //   tank.sloshLimit       max slosh-mass offset, as a fraction of tank width
 //   tank.wallRestitution  bounce when the slosh mass hits a wall
+//   wind                  random gusts push the tank sideways (drag on the tank's frontal area)
+//     enabled/seed        initial on/off state; seed makes the gust schedule reproducible
+//     peakMin/Max         gust peak wind speed range, m/s
+//     durMin/Max          gust length range, s (smooth bell-shaped rise and fall)
+//     gapMin/Max          calm time between gusts, s
 //   controller            auto-balance: accel = kTheta*θ + kOmega*ω + kX*x + kV*v
 import config from './config.json' with { type: 'json' };
 export { config };

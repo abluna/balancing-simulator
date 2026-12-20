@@ -41,12 +41,83 @@ def derive(cfg):
         "cs": 2 * t["dampingRatio"] * m1 * omega1,
         "s_max": t["sloshLimit"] * w,
         "c_theta": cfg["physics"]["angularDamping"] * (m0 * L0 * L0 + I0 + m1 * u * u),
+        "r_wind": L + H / 2,
+        "wind_area": H * t["depth"],
     }
 
 
-def create_state(cfg):
+# ---- Wind: identical seeded generator (mulberry32) and gust schedule as src/sim.js ----
+_M32 = 0xFFFFFFFF
+
+
+def _imul(a, b):
+    return (a * b) & _M32
+
+
+def next_random(w):
+    w["rng"] = (w["rng"] + 0x6D2B79F5) & _M32
+    a = w["rng"]
+    t = _imul(a ^ (a >> 15), 1 | a)
+    t = ((t + _imul(t ^ (t >> 7), 61 | t)) & _M32) ^ t
+    return ((t ^ (t >> 14)) & _M32) / 4294967296
+
+
+def _between(w, lo, hi):
+    return lo + next_random(w) * (hi - lo)
+
+
+def create_wind(cfg, seed):
+    w = {"enabled": cfg["wind"]["enabled"], "rng": seed & _M32,
+         "speed": 0.0, "gust": None, "next": 0.0}
+    w["next"] = _between(w, cfg["wind"]["gapMin"], cfg["wind"]["gapMax"])
+    return w
+
+
+def trigger_gust(s, cfg, direction=None):
+    """Start a gust now. direction: +1 (blowing right), -1 (left) or None for random."""
+    w, c = s["wind"], cfg["wind"]
+    random_dir = -1 if next_random(w) < 0.5 else 1  # always draw, keeps the sequence stable
+    peak = _between(w, c["peakMin"], c["peakMax"])
+    dur = _between(w, c["durMin"], c["durMax"])
+    w["gust"] = {"start": s["t"], "dur": dur, "peak": peak, "dir": direction or random_dir}
+
+
+def set_wind_enabled(s, cfg, on):
+    w = s["wind"]
+    w["enabled"] = on
+    if not on:
+        w["gust"], w["speed"] = None, 0.0
+    elif w["next"] < s["t"]:
+        w["next"] = s["t"] + _between(w, cfg["wind"]["gapMin"], cfg["wind"]["gapMax"])
+
+
+def update_wind(s, cfg):
+    w = s["wind"]
+    if not w["enabled"]:
+        w["speed"] = 0.0
+        return
+    if w["gust"] is None and s["t"] >= w["next"]:
+        trigger_gust(s, cfg)
+    g = w["gust"]
+    if g is not None:
+        tau = s["t"] - g["start"]
+        if tau >= g["dur"]:
+            w["gust"], w["speed"] = None, 0.0
+            w["next"] = s["t"] + _between(w, cfg["wind"]["gapMin"], cfg["wind"]["gapMax"])
+        else:
+            w["speed"] = g["dir"] * g["peak"] * math.sin(math.pi * tau / g["dur"]) ** 2
+    else:
+        w["speed"] = 0.0
+
+
+def wind_force(speed, cfg, d=None):
+    d = d or derive(cfg)
+    return 0.5 * cfg["wind"]["airDensity"] * cfg["wind"]["dragCoeff"] * d["wind_area"] * speed * abs(speed)
+
+
+def create_state(cfg, wind_seed=None):
     return {"t": 0.0, "x": 0.0, "v": 0.0, "theta": cfg["start"]["angle"],
-            "omega": 0.0, "s": 0.0, "sd": 0.0, "fallen": False}
+            "omega": 0.0, "s": 0.0, "sd": 0.0, "fallen": False, "wind": create_wind(cfg, cfg["wind"]["seed"] if wind_seed is None else wind_seed)}
 
 
 def weight_position(s, cfg):
@@ -89,6 +160,9 @@ def step(s, accel_cmd, cfg, d=None):
         s["v"] = 0.0
         a_actual = 0.0
 
+    update_wind(s, cfg)
+    wind_n = wind_force(s["wind"]["speed"], cfg, d)
+
     g = p["gravity"]
     th, w, sl, sd = s["theta"], s["omega"], s["s"], s["sd"]
     c, sn = math.cos(th), math.sin(th)
@@ -96,7 +170,8 @@ def step(s, accel_cmd, cfg, d=None):
     M11 = d["m0"] * d["L0"] ** 2 + d["I0"] + d["m1"] * (d["u"] ** 2 + sl * sl)
     rhs1 = (-d["c_theta"] * w - 2 * d["m1"] * sl * sd * w
             - a_actual * (K0 * c - d["m1"] * sl * sn)
-            + g * (K0 * sn + d["m1"] * sl * c))
+            + g * (K0 * sn + d["m1"] * sl * c)
+            + wind_n * d["r_wind"] * c)
     sdd = 0.0
     if d["m1"] > 1e-9:
         M12, M22 = d["m1"] * d["u"], d["m1"]

@@ -38,12 +38,72 @@ export function derive(config) {
     cs: 2 * t.dampingRatio * m1 * omega1,
     sMax: t.sloshLimit * w,
     cTheta: config.physics.angularDamping * (m0 * L0 * L0 + I0 + m1 * u * u),
+    rWind: L + H / 2,                                 // pivot -> tank center, where wind acts
+    windArea: H * t.depth,                            // frontal area facing the wind
   };
   cache.set(config, d);
   return d;
 }
 
-export function createState(config) {
+// ---- Wind -----------------------------------------------------------------
+// Gusts are scheduled with a small seeded PRNG (mulberry32) kept in the state, so a given
+// seed always produces the same gusts. tools/sim.py implements the identical generator.
+
+function nextRandom(w) {
+  w.rng = (w.rng + 0x6d2b79f5) | 0;
+  let t = Math.imul(w.rng ^ (w.rng >>> 15), 1 | w.rng);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const between = (w, lo, hi) => lo + nextRandom(w) * (hi - lo);
+
+function createWind(config, seed) {
+  const w = { enabled: config.wind.enabled, rng: seed | 0, speed: 0, gust: null, next: 0 };
+  w.next = between(w, config.wind.gapMin, config.wind.gapMax);
+  return w;
+}
+
+/** Start a gust now. `dir` is +1 (blowing right), -1 (left) or omitted for random. */
+export function triggerGust(state, config, dir) {
+  const w = state.wind, c = config.wind;
+  const randomDir = nextRandom(w) < 0.5 ? -1 : 1;     // always draw, keeps the sequence stable
+  const peak = between(w, c.peakMin, c.peakMax);
+  const dur = between(w, c.durMin, c.durMax);
+  w.gust = { start: state.t, dur, peak, dir: dir || randomDir };
+}
+
+export function setWindEnabled(state, config, on) {
+  const w = state.wind;
+  w.enabled = on;
+  if (!on) { w.gust = null; w.speed = 0; }
+  else if (w.next < state.t) w.next = state.t + between(w, config.wind.gapMin, config.wind.gapMax);
+}
+
+/** Advance the gust schedule to the state's current time and set `wind.speed` (m/s, + = right). */
+function updateWind(state, config) {
+  const w = state.wind;
+  if (!w.enabled) { w.speed = 0; return; }
+  if (!w.gust && state.t >= w.next) triggerGust(state, config);
+  if (w.gust) {
+    const tau = state.t - w.gust.start;
+    if (tau >= w.gust.dur) {
+      w.gust = null; w.speed = 0;
+      w.next = state.t + between(w, config.wind.gapMin, config.wind.gapMax);
+    } else {
+      w.speed = w.gust.dir * w.gust.peak * Math.sin((Math.PI * tau) / w.gust.dur) ** 2;
+    }
+  } else {
+    w.speed = 0;
+  }
+}
+
+/** Horizontal drag force (N) on the tank for a wind speed (m/s): ½ρ·Cd·A·v|v|. */
+export function windForce(speed, config) {
+  const d = derive(config);
+  return 0.5 * config.wind.airDensity * config.wind.dragCoeff * d.windArea * speed * Math.abs(speed);
+}
+
+export function createState(config, windSeed = config.wind.seed) {
   return {
     t: 0,
     x: 0,                       // base position
@@ -54,6 +114,7 @@ export function createState(config) {
     sd: 0,                      // slosh velocity
     fallen: false,
     balancedTime: 0,            // seconds since start (stops when fallen)
+    wind: createWind(config, windSeed),
   };
 }
 
@@ -105,6 +166,10 @@ export function step(state, accelCmd, config) {
     aActual = 0;
   }
 
+  // Wind: a horizontal force F on the tank is a generalized torque F·r·cosθ on the stick.
+  updateWind(state, config);
+  const windForceN = windForce(state.wind.speed, config);
+
   // Stick + slosh dynamics: solve M [θ'', s'']ᵀ = rhs.
   const g = p.gravity;
   const { theta: th, omega: w, s, sd } = state;
@@ -114,7 +179,8 @@ export function step(state, accelCmd, config) {
   const rhs1 =
     -d.cTheta * w - 2 * d.m1 * s * sd * w -
     aActual * (K0 * c - d.m1 * s * sn) +
-    g * (K0 * sn + d.m1 * s * c);
+    g * (K0 * sn + d.m1 * s * c) +
+    windForceN * d.rWind * c;
   let alpha, sdd = 0;
   if (d.m1 > 1e-9) {
     const M12 = d.m1 * d.u, M22 = d.m1;

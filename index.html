@@ -40,6 +40,8 @@
   .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; }
   #rmode { color: var(--accent); }
   #status { color: var(--good); }
+  #rwind { color: #b79cff; min-width: 150px; justify-content: center; }
+  #rwind.off { color: var(--muted); }
   #status.fallen { color: var(--bad); }
 
   .card {
@@ -67,6 +69,7 @@
   button.primary { background: linear-gradient(180deg, #8aa7ff, #6a87f0); border-color: transparent; color: #0b1020; }
   button.primary:hover { background: linear-gradient(180deg, #9bb4ff, #7b96f5); }
   button.primary.on { background: linear-gradient(180deg, #5eeaa8, #34c98a); }
+  button.toggle.on { background: rgba(183, 156, 255, 0.18); border-color: rgba(183, 156, 255, 0.55); }
   .hold { user-select: none; touch-action: none; }
   .hint { margin-left: auto; font-size: 13px; color: var(--muted); }
   kbd {
@@ -86,6 +89,7 @@
     <h1>Balancing Simulator<small>Keep the tank of water upright — the only lever is the base.</small></h1>
     <div class="pills">
       <div class="pill" id="rmode">Manual</div>
+      <div class="pill" id="rwind">Wind calm</div>
       <div class="pill" id="status">Balancing</div>
     </div>
   </header>
@@ -109,8 +113,10 @@
     <button class="hold" id="bRight" aria-label="Move base right">Right →</button>
     <button class="primary" id="bAuto">Auto-balance</button>
     <button id="bPush">Push</button>
+    <button class="toggle on" id="bWind">Wind: ON</button>
+    <button id="bGust">Gust</button>
     <button id="bReset">Reset</button>
-    <div class="hint"><kbd>←</kbd> <kbd>→</kbd> move · <kbd>C</kbd> auto · <kbd>P</kbd> push · <kbd>R</kbd> reset</div>
+    <div class="hint"><kbd>←</kbd> <kbd>→</kbd> move · <kbd>C</kbd> auto · <kbd>P</kbd> push · <kbd>W</kbd> wind · <kbd>G</kbd> gust · <kbd>R</kbd> reset</div>
   </div>
 </div>
 <script type="module" src="src/main.js"></script>

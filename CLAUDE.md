@@ -1,9 +1,9 @@
 # balancing-simulator
 
 ## Overview
-An inverted-pendulum simulator: a stick carrying a rectangular tank of water, balanced by moving its base left/right (the only input is base acceleration). The water sloshes and pushes back on the stick. Outputs: tank position, stick angle, angular velocity, liquid slosh offset, time balanced.
+An inverted-pendulum simulator: a stick carrying a rectangular tank of water, balanced by moving its base left/right (the only input is base acceleration). The water sloshes and pushes back on the stick, and random wind gusts shove the tank. Outputs: tank position, stick angle, angular velocity, liquid slosh offset, time balanced.
 
-Physics: Lagrangian model of stick + tank (rigid mass) + first-mode sloshing mass on a spring/damper (Abramson/Housner equivalent mechanical model). Tank/liquid constants are derived in `derive()` from `tank.*` in `config.json`; `energy()` exists for conservation tests.
+Physics: Lagrangian model of stick + tank (rigid mass) + first-mode sloshing mass on a spring/damper (Abramson/Housner equivalent mechanical model). Wind: seeded random gusts (smooth sin² envelope, random direction/peak/length) apply a drag force ½ρ·Cd·A·v|v| at the tank center; the PRNG (mulberry32) and schedule are identical in JS and Python so both suites check a golden wind scenario. Tank/liquid constants are derived in `derive()` from `tank.*` in `config.json`; `energy()` exists for conservation tests.
 
 ## Tech stack
 Plain JavaScript (ES modules) + HTML canvas for the interactive sim; stdlib-only Python in `tools/` for offline tuning. No dependencies. Node's built-in test runner / unittest.
