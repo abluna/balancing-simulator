@@ -1,0 +1,16 @@
+{
+  "physics": {
+    "gravity": 9.81,
+    "stickLength": 1.0,
+    "angularDamping": 0.05,
+    "maxBaseAccel": 14,
+    "maxBaseSpeed": 4,
+    "trackHalfWidth": 2.5,
+    "fallAngle": 1.5707963267948966,
+    "dt": 0.004166666666666667
+  },
+  "start": { "angle": 0.05 },
+  "controller": { "kTheta": 30, "kOmega": 8, "kX": 0.5, "kV": 2.5 },
+  "disturbance": { "pushOmega": 1.2 },
+  "ui": { "pixelsPerMeter": 150, "historySeconds": 10, "trailLength": 120 }
+}
