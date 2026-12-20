@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Balancing Simulator</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #14171c; color: #e6e8eb; display: flex; flex-direction: column; align-items: center; }
+  canvas { background: #1b1f26; margin-top: 12px; border-radius: 8px; }
+  #readout { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 24px; margin: 12px; font-variant-numeric: tabular-nums; width: 800px; }
+  #readout div span { display: block; font-size: 12px; color: #8b93a1; }
+  #help { color: #8b93a1; font-size: 13px; margin-bottom: 16px; }
+  kbd { background: #2a303a; padding: 1px 6px; border-radius: 4px; }
+  #status { font-weight: 600; }
+</style>
+</head>
+<body>
+<canvas id="view" width="800" height="360"></canvas>
+<canvas id="chart" width="800" height="140"></canvas>
+<div id="readout">
+  <div><span>Weight x (m)</span><b id="rx">0</b></div>
+  <div><span>Weight height (m)</span><b id="ry">0</b></div>
+  <div><span>Angle (°)</span><b id="rth">0</b></div>
+  <div><span>Angular velocity (°/s)</span><b id="rom">0</b></div>
+  <div><span>Base x (m)</span><b id="rbx">0</b></div>
+  <div><span>Time (s)</span><b id="rt">0</b></div>
+  <div><span>Mode</span><b id="rmode">Manual</b></div>
+  <div><span>Status</span><b id="status">Balancing</b></div>
+</div>
+<div id="help">
+  <kbd>←</kbd> <kbd>→</kbd> move base &nbsp; <kbd>C</kbd> auto-balance on/off &nbsp;
+  <kbd>P</kbd> push weight &nbsp; <kbd>R</kbd> reset
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

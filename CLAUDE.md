@@ -1,15 +1,17 @@
 # balancing-simulator
 
 ## Overview
-A simulator for testing and tuning balance. (Fill in: what is being balanced, inputs, outputs.)
+An inverted-pendulum simulator: a stick with a weight on top, balanced by moving its base left/right (the only input is base acceleration). Outputs: weight position, stick angle, angular velocity, time balanced.
 
 ## Tech stack
-(Fill in: language, framework, package manager.)
+Plain JavaScript (ES modules) + HTML canvas. No dependencies. Node's built-in test runner.
+
+Layout: `src/config.js` (tunables), `src/sim.js` (pure physics), `src/main.js` (UI/input), `index.html`, `test/`.
 
 ## Commands
-- Install: (fill in)
-- Run: (fill in)
-- Test: (fill in)
+- Install: none
+- Run: `npm start`, then open http://localhost:8000
+- Test: `npm test`
 
 ## Conventions
 - Keep changes small and focused; one commit per logical change.
