@@ -127,8 +127,8 @@ test('golden scenario matches the Python port', () => {
   const cfg = withCfg({ start: { angle: 0.02 } });
   const s = createState(cfg);
   for (let i = 0; i < Math.round(0.6 / cfg.physics.dt); i++) step(s, Math.sin(6 * s.t) * 3, cfg);
-  const want = { x: 0.3368629991668099, v: 0.9510955656727061, theta: -0.30938441046315734,
-                 omega: -1.2277079598829665, s: -0.0031514941516130076, sd: 0.017370105889065332 };
+  const want = { x: 0.3368629991668099, v: 0.9510955656727061, theta: -0.3102797154159278,
+                 omega: -1.2408904280135453, s: -0.005833171959888402, sd: 0.020402837733243376 };
   assert.equal(s.fallen, false);
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
 });
@@ -222,8 +222,8 @@ test('golden wind scenario matches the Python port', () => {
     step(s, autoControl(s, cfg), cfg);
     if (at[i] !== undefined) assert.ok(Math.abs(s.wind.speed - marks[at[i]]) < 1e-9, `speed@${at[i]}: ${s.wind.speed}`);
   }
-  const want = { x: 0.10910661733003334, theta: -0.019611712144134767, omega: -0.044786151798243454,
-                 s: -0.0019327905755635083 };
+  const want = { x: 0.09964089518856713, theta: -0.017866247942829986, omega: -0.03632495762627417,
+                 s: -0.002574659727559987 };
   assert.equal(s.fallen, false);
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
 });

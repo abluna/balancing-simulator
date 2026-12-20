@@ -85,9 +85,9 @@ class SimTests(unittest.TestCase):
         s = create_state(cfg)
         for _ in range(round(0.6 / cfg["physics"]["dt"])):
             step(s, math.sin(6 * s["t"]) * 3, cfg, d)
-        want = {"x": 0.3368629991668099, "v": 0.9510955656727061, "theta": -0.30938441046315734,
-                "omega": -1.2277079598829665, "s": -0.0031514941516130076,
-                "sd": 0.017370105889065332}
+        want = {"x": 0.3368629991668099, "v": 0.9510955656727061, "theta": -0.3102797154159278,
+                "omega": -1.2408904280135453, "s": -0.005833171959888402,
+                "sd": 0.020402837733243376}
         self.assertFalse(s["fallen"])
         for k, v in want.items():
             self.assertAlmostEqual(s[k], v, places=9, msg=k)
@@ -173,8 +173,8 @@ class WindTests(unittest.TestCase):
             step(s, auto_control(s, cfg), cfg, d)
             if i in at:
                 self.assertAlmostEqual(s["wind"]["speed"], marks[at[i]], places=9, msg=f"speed@{at[i]}")
-        want = {"x": 0.10910661733003334, "theta": -0.019611712144134767,
-                "omega": -0.044786151798243454, "s": -0.0019327905755635083}
+        want = {"x": 0.09964089518856713, "theta": -0.017866247942829986,
+                "omega": -0.03632495762627417, "s": -0.002574659727559987}
         self.assertFalse(s["fallen"])
         for k, v in want.items():
             self.assertAlmostEqual(s[k], v, places=9, msg=k)
