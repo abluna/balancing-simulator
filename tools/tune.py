@@ -1,7 +1,8 @@
 """Grid-search controller gains. Usage: python3 tools/tune.py
 
 A gain set passes if the stick survives a push and the base settles near
-center. Prints the best sets (smallest settling time, then least track use).
+center. Settling requires both the stick angle and the liquid slosh to be
+quiet. Prints the best sets (smallest settling time, then least track use).
 Settings below are search ranges; the sim itself reads src/config.json.
 """
 import copy
@@ -16,20 +17,18 @@ SEARCH = {
     "kV": [1, 1.5, 2.5],
 }
 SECONDS, PUSH_AT = 20.0, 3.0
-SETTLE_THETA, SETTLE_X = 0.01, 0.1
+SETTLE_THETA, SETTLE_X, SETTLE_SLOSH = 0.01, 0.1, 0.003
 
 
 def evaluate(cfg):
     s, rows = simulate(cfg, SECONDS, push_at=PUSH_AT)
     if s["fallen"] or abs(s["x"]) > SETTLE_X:
         return None
-    settle = SECONDS  # last time the angle was outside the settle band
-    for t, x, th, om in reversed(rows):
-        if abs(th) > SETTLE_THETA:
+    settle = 0.0  # last time the stick or the liquid was still outside its quiet band
+    for t, x, th, om, sl in reversed(rows):
+        if abs(th) > SETTLE_THETA or abs(sl) > SETTLE_SLOSH:
             settle = t
             break
-    else:
-        settle = 0.0
     peak_x = max(abs(r[1]) for r in rows)
     return settle, peak_x
 

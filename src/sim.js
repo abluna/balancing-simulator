@@ -1,10 +1,47 @@
-// Pure physics: a massless stick pivoted on a movable base, weight on top.
-// The only input is base acceleration (left/right). Weight mass cancels out
-// for a massless stick, so it is not a parameter.
+// Pure physics: a massless stick pivoted on a movable base, carrying a
+// rectangular tank of water on top. The only input is base acceleration.
 //
-// Angle θ is measured from straight up; positive = leaning right.
-//   θ'' = (g/L) sinθ − (a/L) cosθ − c·θ'
-// where a is the base acceleration.
+// Liquid uses the classic equivalent mechanical model (first sloshing mode of a
+// rectangular tank): part of the water is rigidly fixed to the tank (m0), the
+// rest (m1) slides along the tank's lateral axis on a spring+damper, offset s.
+// Its reaction force on the tank is what shoves the stick around.
+//
+// Coordinates: θ = stick angle from vertical (+ = leaning right), s = slosh
+// offset along the tank's lateral axis. Derived with Lagrange's equations;
+// base acceleration a drives both.
+
+const cache = new WeakMap();
+
+/** Derived tank/liquid constants. Cached per config object (don't mutate it after use). */
+export function derive(config) {
+  let d = cache.get(config);
+  if (d) return d;
+  const g = config.physics.gravity, L = config.physics.stickLength;
+  const t = config.tank;
+  const w = t.width, H = t.height;
+  const hl = t.fill * H;                              // liquid depth
+  const mLiquid = t.liquidDensity * w * hl * t.depth;
+  const k = Math.PI * hl / w;
+  // First-mode linear sloshing, rectangular tank (Abramson/Housner):
+  const ratio = hl > 0 ? Math.min(1, (8 / Math.PI ** 3) * (w / hl) * Math.tanh(k)) : 0;
+  const m1 = mLiquid * ratio;                         // sloshing mass
+  const mRigidLiquid = mLiquid - m1;
+  const omega1 = Math.sqrt(((Math.PI * g) / w) * Math.tanh(k)); // slosh natural freq, rad/s
+  const m0 = t.tankMass + mRigidLiquid;               // rigid mass (tank + non-sloshing water)
+  const yRigid = m0 > 0 ? (t.tankMass * H / 2 + mRigidLiquid * hl / 2) / m0 : 0;
+  const I0 = t.tankMass * (w * w + H * H) / 12 + mRigidLiquid * (w * w + hl * hl) / 12;
+  const L0 = L + yRigid;                              // pivot -> rigid mass
+  const u = L + hl / 2;                               // pivot -> slosh mass
+  d = {
+    hl, mLiquid, m0, m1, ratio, omega1, I0, L0, u,
+    ks: m1 * omega1 * omega1,
+    cs: 2 * t.dampingRatio * m1 * omega1,
+    sMax: t.sloshLimit * w,
+    cTheta: config.physics.angularDamping * (m0 * L0 * L0 + I0 + m1 * u * u),
+  };
+  cache.set(config, d);
+  return d;
+}
 
 export function createState(config) {
   return {
@@ -13,6 +50,8 @@ export function createState(config) {
     v: 0,                       // base velocity
     theta: config.start.angle,  // stick angle
     omega: 0,                   // angular velocity
+    s: 0,                       // slosh offset (m, along tank lateral axis)
+    sd: 0,                      // slosh velocity
     fallen: false,
     balancedTime: 0,            // seconds since start (stops when fallen)
   };
@@ -22,10 +61,10 @@ export function clamp(value, lo, hi) {
   return Math.min(hi, Math.max(lo, value));
 }
 
-/** Weight position in world coordinates (y up, base at y = 0). */
+/** Tank center in world coordinates (y up, base pivot at y = 0). */
 export function weightPosition(state, config) {
-  const L = config.physics.stickLength;
-  return { x: state.x + L * Math.sin(state.theta), y: L * Math.cos(state.theta) };
+  const r = config.physics.stickLength + config.tank.height / 2;
+  return { x: state.x + r * Math.sin(state.theta), y: r * Math.cos(state.theta) };
 }
 
 /** Auto-balance controller: returns commanded base acceleration. */
@@ -34,10 +73,24 @@ export function autoControl(state, config) {
   return k.kTheta * state.theta + k.kOmega * state.omega + k.kX * state.x + k.kV * state.v;
 }
 
+/** Total mechanical energy of stick+tank+slosh (J), excluding base-motion work. For tests. */
+export function energy(state, config) {
+  const d = derive(config), g = config.physics.gravity;
+  const { theta: th, omega: w, s, sd, v } = state;
+  const c = Math.cos(th), sn = Math.sin(th);
+  const T =
+    0.5 * d.m0 * (v * v + 2 * v * d.L0 * w * c + d.L0 * d.L0 * w * w) +
+    0.5 * d.I0 * w * w +
+    0.5 * d.m1 * (v * v + 2 * v * ((d.u * w + sd) * c - s * w * sn) + (d.u * w + sd) ** 2 + s * s * w * w);
+  const V = g * (d.m0 * d.L0 * c + d.m1 * (d.u * c - s * sn)) + 0.5 * d.ks * s * s;
+  return T + V;
+}
+
 /** Advance one fixed step with commanded base acceleration `accelCmd`. */
 export function step(state, accelCmd, config) {
   if (state.fallen) return state;
   const p = config.physics;
+  const d = derive(config);
   const dt = p.dt;
   const a = clamp(accelCmd, -p.maxBaseAccel, p.maxBaseAccel);
 
@@ -52,14 +105,37 @@ export function step(state, accelCmd, config) {
     aActual = 0;
   }
 
-  // Stick dynamics driven by the base acceleration.
-  const L = p.stickLength;
-  const alpha =
-    (p.gravity / L) * Math.sin(state.theta) -
-    (aActual / L) * Math.cos(state.theta) -
-    p.angularDamping * state.omega;
+  // Stick + slosh dynamics: solve M [θ'', s'']ᵀ = rhs.
+  const g = p.gravity;
+  const { theta: th, omega: w, s, sd } = state;
+  const c = Math.cos(th), sn = Math.sin(th);
+  const K0 = d.m0 * d.L0 + d.m1 * d.u;
+  const M11 = d.m0 * d.L0 * d.L0 + d.I0 + d.m1 * (d.u * d.u + s * s);
+  const rhs1 =
+    -d.cTheta * w - 2 * d.m1 * s * sd * w -
+    aActual * (K0 * c - d.m1 * s * sn) +
+    g * (K0 * sn + d.m1 * s * c);
+  let alpha, sdd = 0;
+  if (d.m1 > 1e-9) {
+    const M12 = d.m1 * d.u, M22 = d.m1;
+    const rhs2 = -aActual * d.m1 * c + d.m1 * s * w * w + g * d.m1 * sn - d.ks * s - d.cs * sd;
+    const det = M11 * M22 - M12 * M12;
+    alpha = (rhs1 * M22 - M12 * rhs2) / det;
+    sdd = (M11 * rhs2 - M12 * rhs1) / det;
+  } else {
+    alpha = rhs1 / M11;
+  }
+
   state.omega += alpha * dt;
   state.theta += state.omega * dt;
+  state.sd += sdd * dt;
+  state.s += state.sd * dt;
+  // Slosh mass hits the tank wall: clamp and bounce a little.
+  if (Math.abs(state.s) > d.sMax) {
+    const sign = Math.sign(state.s);
+    state.s = sign * d.sMax;
+    if (state.sd * sign > 0) state.sd = -config.tank.wallRestitution * state.sd;
+  }
 
   state.t += dt;
   state.balancedTime = state.t;
@@ -67,7 +143,7 @@ export function step(state, accelCmd, config) {
   return state;
 }
 
-/** Kick the weight sideways (angular velocity impulse). */
+/** Kick the tank sideways (angular velocity impulse). */
 export function push(state, deltaOmega) {
   state.omega += deltaOmega;
 }

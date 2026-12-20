@@ -1,5 +1,5 @@
 import { config } from './config.js';
-import { createState, step, autoControl, push, weightPosition, clamp } from './sim.js';
+import { createState, step, autoControl, push, weightPosition, derive, clamp } from './sim.js';
 
 const view = document.getElementById('view');
 const chart = document.getElementById('chart');
@@ -19,7 +19,7 @@ function setupCanvas(canvas, { w, h }) {
 const vctx = setupCanvas(view, VIEW);
 const cctx = setupCanvas(chart, CHART);
 
-const COLORS = { accent: '#7c9cff', warm: '#ffb454', good: '#4ade9a', bad: '#ff6b6b', muted: '#8a93a6' };
+const COLORS = { accent: '#7c9cff', warm: '#ffb454', water: '#5cc8ff', good: '#4ade9a', bad: '#ff6b6b', muted: '#8a93a6' };
 
 let state = createState(config);
 let auto = false;
@@ -67,7 +67,7 @@ const deg = (r) => (r * 180) / Math.PI;
 
 function record() {
   const w = weightPosition(state, config);
-  history.push({ t: state.t, deg: deg(state.theta) });
+  history.push({ t: state.t, deg: deg(state.theta), sl: state.s / derive(config).sMax });
   trail.push(w);
   if (trail.length > config.ui.trailLength) trail.shift();
   const cutoff = state.t - config.ui.historySeconds;
@@ -135,8 +135,9 @@ function drawView() {
     ctx.stroke();
   }
 
-  const w = weightPosition(state, config);
-  const px = sx(state.x), wx = sx(w.x), wy = sy(w.y);
+  const L = config.physics.stickLength;
+  const px = sx(state.x);
+  const tipX = sx(state.x + L * Math.sin(state.theta)), tipY = sy(L * Math.cos(state.theta));
   const stickColor = state.fallen ? COLORS.bad : '#dfe5f2';
 
   // base (cart) with shadow and wheels
@@ -168,24 +169,14 @@ function drawView() {
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
   ctx.strokeStyle = stickColor; ctx.lineWidth = 6; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(px, oy); ctx.lineTo(wx, wy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(px, oy); ctx.lineTo(tipX, tipY); ctx.stroke();
   ctx.restore();
 
   // pivot
   ctx.fillStyle = '#0b0e14'; ctx.strokeStyle = stickColor; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.arc(px, oy, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-  // weight with glow
-  const glow = ctx.createRadialGradient(wx, wy, 4, wx, wy, 44);
-  glow.addColorStop(0, state.fallen ? 'rgba(255,107,107,0.45)' : 'rgba(255,180,84,0.45)');
-  glow.addColorStop(1, 'rgba(255,180,84,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath(); ctx.arc(wx, wy, 44, 0, Math.PI * 2); ctx.fill();
-  const bob = ctx.createRadialGradient(wx - 5, wy - 6, 2, wx, wy, 18);
-  bob.addColorStop(0, state.fallen ? '#ffb0b0' : '#ffd9a0');
-  bob.addColorStop(1, state.fallen ? '#e04b4b' : '#f59a23');
-  ctx.fillStyle = bob;
-  ctx.beginPath(); ctx.arc(wx, wy, 18, 0, Math.PI * 2); ctx.fill();
+  drawTank(ctx, tipX, tipY, ppm);
 
   // fallen banner
   if (state.fallen) {
@@ -197,6 +188,66 @@ function drawView() {
     ctx.fillStyle = COLORS.muted; ctx.font = '14px ui-sans-serif, system-ui, sans-serif';
     ctx.fillText('Press R or click Reset to try again', VIEW.w / 2, VIEW.h / 2 + 22);
   }
+}
+
+// Tank + liquid, drawn in the tank's own (rotated) frame. Origin = stick tip = tank bottom center.
+function drawTank(ctx, tipX, tipY, ppm) {
+  const t = config.tank, d = derive(config);
+  const w = t.width, H = t.height, hl = d.hl;
+  // Free surface = first sloshing mode. Wave amplitude A from the slosh offset s, so that the
+  // liquid's center of mass shifts by (m1/mLiquid)·s (the same shift the physics model applies).
+  const A = clamp(
+    ((Math.PI ** 2 * hl) / (2 * w)) * (d.m1 / d.mLiquid) * state.s,
+    -0.85 * Math.min(hl, H - hl), 0.85 * Math.min(hl, H - hl));
+  const surf = (xi) => hl + A * Math.sin((Math.PI * xi) / w);   // surface height at lateral pos xi (m)
+  const X = (xi) => xi * ppm, Y = (y) => -y * ppm;
+
+  ctx.save();
+  ctx.translate(tipX, tipY);
+  ctx.rotate(state.theta);
+
+  ctx.save();
+  ctx.shadowColor = state.fallen ? 'rgba(255,107,107,0.5)' : 'rgba(92,200,255,0.35)';
+  ctx.shadowBlur = 28; ctx.shadowOffsetY = 4;
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  roundRect(ctx, X(-w / 2), Y(H), w * ppm, H * ppm, 8); ctx.fill();
+  ctx.restore();
+
+  // liquid (clipped to the tank interior)
+  ctx.save();
+  roundRect(ctx, X(-w / 2) + 2, Y(H) + 2, w * ppm - 4, H * ppm - 4, 6); ctx.clip();
+  ctx.beginPath();
+  ctx.moveTo(X(-w / 2), Y(0));
+  const N = 48;
+  for (let i = 0; i <= N; i++) {
+    const xi = -w / 2 + (w * i) / N;
+    ctx.lineTo(X(xi), Y(surf(xi)));
+  }
+  ctx.lineTo(X(w / 2), Y(0));
+  ctx.closePath();
+  const lg = ctx.createLinearGradient(0, Y(hl + Math.abs(A)), 0, Y(0));
+  lg.addColorStop(0, 'rgba(110,210,255,0.92)');
+  lg.addColorStop(1, 'rgba(25,100,210,0.92)');
+  ctx.fillStyle = lg; ctx.fill();
+  // surface highlight
+  ctx.beginPath();
+  for (let i = 0; i <= N; i++) {
+    const xi = -w / 2 + (w * i) / N;
+    i ? ctx.lineTo(X(xi), Y(surf(xi))) : ctx.moveTo(X(xi), Y(surf(xi)));
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.restore();
+
+  // glass walls (open top) and a glint
+  ctx.strokeStyle = state.fallen ? COLORS.bad : 'rgba(235,242,255,0.85)';
+  ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(X(-w / 2), Y(H)); ctx.lineTo(X(-w / 2), Y(0)); ctx.lineTo(X(w / 2), Y(0)); ctx.lineTo(X(w / 2), Y(H));
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(X(-w / 2 + 0.035), Y(H - 0.03)); ctx.lineTo(X(-w / 2 + 0.035), Y(0.06)); ctx.stroke();
+
+  ctx.restore();
 }
 
 function drawChart() {
@@ -216,7 +267,7 @@ function drawChart() {
     ctx.fillText(d + '°', 8, yOf(d) - 4);
   }
   ctx.fillStyle = COLORS.muted; ctx.textAlign = 'right';
-  ctx.fillText('stick angle · last ' + config.ui.historySeconds + ' s', W - 10, 14);
+  ctx.fillText('stick angle (orange) · liquid slosh (blue) · last ' + config.ui.historySeconds + ' s', W - 10, 14);
 
   if (history.length < 2) return;
   const t1 = state.t, t0 = t1 - config.ui.historySeconds;
@@ -240,6 +291,13 @@ function drawChart() {
   history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yOf(h.deg)) : ctx.moveTo(xOf(h.t), yOf(h.deg))));
   ctx.stroke();
 
+  // liquid slosh offset, normalised to the tank's slosh limit (±1 spans the chart height)
+  const yS = (v) => mid - clamp(v, -1, 1) * (mid - pad);
+  ctx.strokeStyle = COLORS.water; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yS(h.sl)) : ctx.moveTo(xOf(h.t), yS(h.sl))));
+  ctx.stroke();
+
   // current-value dot
   const last = history[history.length - 1];
   ctx.fillStyle = COLORS.warm;
@@ -248,10 +306,6 @@ function drawChart() {
 
 function updateReadout() {
   const w = weightPosition(state, config);
-  const L = config.physics.stickLength;
-  // weight velocity: base velocity plus tangential speed of the rotating stick
-  const wvx = state.v + L * Math.cos(state.theta) * state.omega;
-  const wvy = -L * Math.sin(state.theta) * state.omega;
   $('rx').textContent = w.x.toFixed(2);
   $('ry').textContent = w.y.toFixed(2);
   $('rth').textContent = deg(state.theta).toFixed(1);
@@ -259,7 +313,7 @@ function updateReadout() {
   $('rbx').textContent = state.x.toFixed(2);
   $('rt').textContent = state.balancedTime.toFixed(1);
   $('ra').textContent = lastAccel.toFixed(1);
-  $('rws').textContent = Math.hypot(wvx, wvy).toFixed(2);
+  $('rws').textContent = (state.s * 100).toFixed(1);
   $('rmode').textContent = auto ? 'Auto-balance' : 'Manual';
   $('status').textContent = state.fallen ? 'Fallen' : 'Balancing';
   $('status').classList.toggle('fallen', state.fallen);

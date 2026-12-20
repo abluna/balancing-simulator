@@ -1,4 +1,7 @@
-"""Python port of src/sim.js (stdlib only). Reads the shared src/config.json."""
+"""Python port of src/sim.js (stdlib only). Reads the shared src/config.json.
+
+Keep this in step with src/sim.js; both test suites check the same golden scenario.
+"""
 import json
 import math
 from pathlib import Path
@@ -14,14 +17,41 @@ def clamp(v, lo, hi):
     return min(hi, max(lo, v))
 
 
+def derive(cfg):
+    """Derived tank/liquid constants (recomputed on each call; cheap enough, cached by caller)."""
+    g, L = cfg["physics"]["gravity"], cfg["physics"]["stickLength"]
+    t = cfg["tank"]
+    w, H = t["width"], t["height"]
+    hl = t["fill"] * H
+    m_liquid = t["liquidDensity"] * w * hl * t["depth"]
+    k = math.pi * hl / w
+    ratio = min(1.0, (8 / math.pi ** 3) * (w / hl) * math.tanh(k)) if hl > 0 else 0.0
+    m1 = m_liquid * ratio
+    m_rigid_liquid = m_liquid - m1
+    omega1 = math.sqrt((math.pi * g / w) * math.tanh(k))
+    m0 = t["tankMass"] + m_rigid_liquid
+    y_rigid = (t["tankMass"] * H / 2 + m_rigid_liquid * hl / 2) / m0 if m0 > 0 else 0.0
+    I0 = t["tankMass"] * (w * w + H * H) / 12 + m_rigid_liquid * (w * w + hl * hl) / 12
+    L0 = L + y_rigid
+    u = L + hl / 2
+    return {
+        "hl": hl, "m_liquid": m_liquid, "m0": m0, "m1": m1, "ratio": ratio,
+        "omega1": omega1, "I0": I0, "L0": L0, "u": u,
+        "ks": m1 * omega1 ** 2,
+        "cs": 2 * t["dampingRatio"] * m1 * omega1,
+        "s_max": t["sloshLimit"] * w,
+        "c_theta": cfg["physics"]["angularDamping"] * (m0 * L0 * L0 + I0 + m1 * u * u),
+    }
+
+
 def create_state(cfg):
     return {"t": 0.0, "x": 0.0, "v": 0.0, "theta": cfg["start"]["angle"],
-            "omega": 0.0, "fallen": False}
+            "omega": 0.0, "s": 0.0, "sd": 0.0, "fallen": False}
 
 
 def weight_position(s, cfg):
-    L = cfg["physics"]["stickLength"]
-    return s["x"] + L * math.sin(s["theta"]), L * math.cos(s["theta"])
+    r = cfg["physics"]["stickLength"] + cfg["tank"]["height"] / 2
+    return s["x"] + r * math.sin(s["theta"]), r * math.cos(s["theta"])
 
 
 def auto_control(s, cfg):
@@ -29,9 +59,23 @@ def auto_control(s, cfg):
     return k["kTheta"] * s["theta"] + k["kOmega"] * s["omega"] + k["kX"] * s["x"] + k["kV"] * s["v"]
 
 
-def step(s, accel_cmd, cfg):
+def energy(s, cfg, d=None):
+    d = d or derive(cfg)
+    g = cfg["physics"]["gravity"]
+    th, w, sl, sd, v = s["theta"], s["omega"], s["s"], s["sd"], s["v"]
+    c, sn = math.cos(th), math.sin(th)
+    T = (0.5 * d["m0"] * (v * v + 2 * v * d["L0"] * w * c + d["L0"] ** 2 * w * w)
+         + 0.5 * d["I0"] * w * w
+         + 0.5 * d["m1"] * (v * v + 2 * v * ((d["u"] * w + sd) * c - sl * w * sn)
+                            + (d["u"] * w + sd) ** 2 + sl * sl * w * w))
+    V = g * (d["m0"] * d["L0"] * c + d["m1"] * (d["u"] * c - sl * sn)) + 0.5 * d["ks"] * sl * sl
+    return T + V
+
+
+def step(s, accel_cmd, cfg, d=None):
     if s["fallen"]:
         return s
+    d = d or derive(cfg)
     p = cfg["physics"]
     dt = p["dt"]
     a = clamp(accel_cmd, -p["maxBaseAccel"], p["maxBaseAccel"])
@@ -45,12 +89,34 @@ def step(s, accel_cmd, cfg):
         s["v"] = 0.0
         a_actual = 0.0
 
-    L = p["stickLength"]
-    alpha = (p["gravity"] / L) * math.sin(s["theta"]) \
-        - (a_actual / L) * math.cos(s["theta"]) \
-        - p["angularDamping"] * s["omega"]
+    g = p["gravity"]
+    th, w, sl, sd = s["theta"], s["omega"], s["s"], s["sd"]
+    c, sn = math.cos(th), math.sin(th)
+    K0 = d["m0"] * d["L0"] + d["m1"] * d["u"]
+    M11 = d["m0"] * d["L0"] ** 2 + d["I0"] + d["m1"] * (d["u"] ** 2 + sl * sl)
+    rhs1 = (-d["c_theta"] * w - 2 * d["m1"] * sl * sd * w
+            - a_actual * (K0 * c - d["m1"] * sl * sn)
+            + g * (K0 * sn + d["m1"] * sl * c))
+    sdd = 0.0
+    if d["m1"] > 1e-9:
+        M12, M22 = d["m1"] * d["u"], d["m1"]
+        rhs2 = (-a_actual * d["m1"] * c + d["m1"] * sl * w * w + g * d["m1"] * sn
+                - d["ks"] * sl - d["cs"] * sd)
+        det = M11 * M22 - M12 * M12
+        alpha = (rhs1 * M22 - M12 * rhs2) / det
+        sdd = (M11 * rhs2 - M12 * rhs1) / det
+    else:
+        alpha = rhs1 / M11
+
     s["omega"] += alpha * dt
     s["theta"] += s["omega"] * dt
+    s["sd"] += sdd * dt
+    s["s"] += s["sd"] * dt
+    if abs(s["s"]) > d["s_max"]:
+        sign = math.copysign(1.0, s["s"])
+        s["s"] = sign * d["s_max"]
+        if s["sd"] * sign > 0:
+            s["sd"] = -cfg["tank"]["wallRestitution"] * s["sd"]
 
     s["t"] += dt
     if abs(s["theta"]) > p["fallAngle"]:
@@ -63,7 +129,8 @@ def push(s, delta_omega):
 
 
 def simulate(cfg, seconds, control=auto_control, push_at=None):
-    """Run a scenario; returns (final_state, rows) with rows of (t, x, theta, omega)."""
+    """Run a scenario; returns (final_state, rows) with rows of (t, x, theta, omega, s)."""
+    d = derive(cfg)
     s = create_state(cfg)
     rows = []
     n = round(seconds / cfg["physics"]["dt"])
@@ -71,6 +138,6 @@ def simulate(cfg, seconds, control=auto_control, push_at=None):
     for i in range(n):
         if i == push_step:
             push(s, cfg["disturbance"]["pushOmega"])
-        step(s, control(s, cfg), cfg)
-        rows.append((s["t"], s["x"], s["theta"], s["omega"]))
+        step(s, control(s, cfg), cfg, d)
+        rows.append((s["t"], s["x"], s["theta"], s["omega"], s["s"]))
     return s, rows

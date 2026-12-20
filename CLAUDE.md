@@ -1,12 +1,14 @@
 # balancing-simulator
 
 ## Overview
-An inverted-pendulum simulator: a stick with a weight on top, balanced by moving its base left/right (the only input is base acceleration). Outputs: weight position, stick angle, angular velocity, time balanced.
+An inverted-pendulum simulator: a stick carrying a rectangular tank of water, balanced by moving its base left/right (the only input is base acceleration). The water sloshes and pushes back on the stick. Outputs: tank position, stick angle, angular velocity, liquid slosh offset, time balanced.
+
+Physics: Lagrangian model of stick + tank (rigid mass) + first-mode sloshing mass on a spring/damper (Abramson/Housner equivalent mechanical model). Tank/liquid constants are derived in `derive()` from `tank.*` in `config.json`; `energy()` exists for conservation tests.
 
 ## Tech stack
 Plain JavaScript (ES modules) + HTML canvas for the interactive sim; stdlib-only Python in `tools/` for offline tuning. No dependencies. Node's built-in test runner / unittest.
 
-Layout: `src/config.json` (tunables, shared by JS and Python; `config.js` re-exports it), `src/sim.js` (pure physics), `src/main.js` (UI/input), `index.html`, `test/`, `tools/` (`sim.py` port of sim.js, `tune.py` gain search, `test_sim.py`). Keep `tools/sim.py` in step with `src/sim.js`.
+Layout: `src/config.json` (tunables, shared by JS and Python; `config.js` re-exports it), `src/sim.js` (pure physics), `src/main.js` (UI/input), `index.html`, `test/`, `tools/` (`sim.py` port of sim.js, `tune.py` gain search, `test_sim.py`). Keep `tools/sim.py` in step with `src/sim.js` (both suites check the same golden scenario).
 
 ## Commands
 - Install: none
