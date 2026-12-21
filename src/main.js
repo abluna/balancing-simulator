@@ -297,7 +297,7 @@ function drawTank(ctx, tipX, tipY, ppm) {
   // Free surface = first sloshing mode. Wave amplitude A from the slosh offset s, so that the
   // liquid's center of mass shifts by (m1/mLiquid)·s (the same shift the physics model applies).
   const A = clamp(
-    ((Math.PI ** 2 * hl) / (2 * w)) * (d.m1 / d.mLiquid) * state.s,
+    d.mLiquid > 0 ? ((Math.PI ** 2 * hl) / (2 * w)) * (d.m1 / d.mLiquid) * state.s : 0,
     -0.85 * Math.min(hl, H - hl), 0.85 * Math.min(hl, H - hl));
   const surf = (xi) => hl + A * Math.sin((Math.PI * xi) / w);   // surface height at lateral pos xi (m)
   const X = (xi) => xi * ppm, Y = (y) => -y * ppm;
