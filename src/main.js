@@ -32,7 +32,7 @@ let state = createState(config);
 let auto = false;
 let lift = null;        // the swing-up planner while Straighten up is running
 let lastAccel = 0;
-let history = [];   // {t, d1, d2, sl, wi}
+let history = [];   // {t, d1, d2, sl, wi, vb}
 let trail = [];     // weight positions
 const keys = new Set();   // 'ArrowLeft' | 'ArrowRight' (keyboard or on-screen buttons)
 
@@ -113,7 +113,7 @@ const deg = (r) => (r * 180) / Math.PI;
 function record() {
   const w = weightPosition(state, config);
   history.push({ t: state.t, d1: deg(wrapAngle(state.theta1)), d2: deg(wrapAngle(state.theta2)), sl: state.s / derive(config).sMax,
-                 wi: state.wind.speed / config.wind.peakMax });
+                 wi: state.wind.speed / config.wind.peakMax, vb: state.v / config.physics.maxBaseSpeed });
   trail.push(w);
   if (trail.length > config.ui.trailLength) trail.shift();
   const cutoff = state.t - config.ui.historySeconds;
@@ -424,7 +424,7 @@ function drawChart() {
     ctx.fillText(d + '°', 8, yOf(d) - 4);
   }
   ctx.fillStyle = COLORS.muted; ctx.textAlign = 'right';
-  ctx.fillText('lower stick (orange) · upper stick (pink) · liquid slosh (blue) · wind (violet) · last ' + config.ui.historySeconds + ' s', W - 10, 14);
+  ctx.fillText('lower stick (orange) · upper stick (pink) · liquid slosh (blue) · wind (violet) · base speed (green) · last ' + config.ui.historySeconds + ' s', W - 10, 14);
 
   if (history.length < 2) return;
   const t1 = state.t, t0 = t1 - config.ui.historySeconds;
@@ -463,6 +463,12 @@ function drawChart() {
   ctx.beginPath();
   history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yS(h.wi)) : ctx.moveTo(xOf(h.t), yS(h.wi))));
   ctx.stroke(); ctx.setLineDash([]);
+
+  // base speed, signed (above the middle line = moving right), normalised to the speed limit
+  ctx.strokeStyle = COLORS.good; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yS(h.vb)) : ctx.moveTo(xOf(h.t), yS(h.vb))));
+  ctx.stroke();
 
   // current-value dot
   const last = history[history.length - 1];

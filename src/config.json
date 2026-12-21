@@ -4,7 +4,7 @@
     "lowerLength": 0.7,
     "upperLength": 0.7,
     "jointMass": 3,
-    "baseMass": 5,
+    "baseMass": 12,
     "baseFriction": 1.5,
     "angularDamping": 0.05,
     "maxBaseAccel": 14,
@@ -41,14 +41,14 @@
     "angle2": 0.03
   },
   "controller": {
-    "kX": -2.651,
-    "kV": -11.714,
-    "kTheta1": 412.789,
-    "kTheta2": -647.666,
-    "kOmega1": 5.115,
-    "kOmega2": -92.53,
-    "kS": -408.05,
-    "kSd": -55.356
+    "kX": -2.783,
+    "kV": -12.355,
+    "kTheta1": 485.274,
+    "kTheta2": -733.7,
+    "kOmega1": 8.968,
+    "kOmega2": -103.762,
+    "kS": -460.093,
+    "kSd": -62.596
   },
   "disturbance": {
     "pushOmega": 0.4

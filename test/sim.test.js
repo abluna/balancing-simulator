@@ -158,9 +158,9 @@ test('golden scenario matches the Python port', () => {
   const cfg = withCfg({ start: { angle1: 0.02, angle2: 0.01 } });
   const s = createState(cfg);
   for (let i = 0; i < Math.round(0.6 / cfg.physics.dt); i++) step(s, Math.sin(6 * s.t) * 3, cfg);
-  const want = { x: 0.9975750276954436, v: 1.881963780325814, theta1: -1.6255455938908718, theta2: -0.3345941277462424, omega1: -4.953912014833696, omega2: -2.546734197308768, s: -0.01386400388864431, sd: -0.10607725194346097 };
+  const want = { x: 0.6942764501769366, v: 1.7670873451973033, theta1: -1.2539748025618678, theta2: -0.009759763155682265, omega1: -4.6287485732185845, omega2: -0.8619429201433562, s: 0.0024160371331847586, sd: -0.08876810900086271 };
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
-  assert.ok(Math.abs(s.baseForce - 26.368254450238304) < 1e-9, `baseForce ${s.baseForce}`);
+  assert.ok(Math.abs(s.baseForce - 22.892856321142652) < 1e-9, `baseForce ${s.baseForce}`);
 });
 
 // Violent shaking pins the sloshing water against the tank wall. The wall must hold it without
@@ -174,7 +174,7 @@ test('shaking the base hard keeps the state finite and matches the Python port (
     if (Math.abs(s.s) >= d.sMax && s.sd === 0) pinned++;
   }
   assert.ok(pinned > 0, 'scenario should pin the slosh mass against the wall');
-  const want = { x: -2.376179311190255, v: 2.7005480785757383, theta1: 22.330337590368643, theta2: 22.541336783894327, omega1: 15.148799296213326, omega2: 13.110186722896252, s: -0.15, sd: 0 };
+  const want = { x: -1.2044817351185895, v: -0.8691357286224737, theta1: 23.681764370510344, theta2: 23.15729220688639, omega1: 11.563205577022352, omega2: -1.6793470790637997, s: -0.14809003200753718, sd: 0.18712806276068183 };
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
   const wild = createState(config);
   for (let i = 0; i < Math.round(60 / config.physics.dt); i++) {
@@ -215,7 +215,7 @@ test('base force equals the rate of change of the load\'s horizontal momentum (m
 });
 
 test('the load pushes the cart: a free cart recoils as the sticks swing, and momentum is conserved', () => {
-  const cfg = withCfg({ physics: { baseFriction: 0, dt: config.physics.dt / 16, maxBaseSpeed: 1e6, trackHalfWidth: 1e6 },
+  const cfg = withCfg({ physics: { baseFriction: 0, dt: config.physics.dt / 64, maxBaseSpeed: 1e6, trackHalfWidth: 1e6 },
     tank: { sloshLimit: 10 },                  // no speed limit, end stops or slosh-wall hits
     start: { angle1: 0.3, angle2: -0.2 } });
   const d = derive(cfg);
@@ -334,10 +334,10 @@ test('golden wind scenario matches the Python port', () => {
     step(s, autoControl(s, cfg), cfg);
     if (at[i] !== undefined) assert.ok(Math.abs(s.wind.speed - marks[at[i]]) < 1e-9, `speed@${at[i]}: ${s.wind.speed}`);
   }
-  const want = { x: -0.08862567933845733, theta1: -0.004211639852633082, theta2: -0.005481315718253995, omega1: -0.06163799781213374, omega2: -0.04943247698087844, s: -0.002471071991003377 };
+  const want = { x: -0.09827578900485004, theta1: -0.0031725623661770386, theta2: -0.00452127616600683, omega1: -0.06583118083126316, omega2: -0.05284377540807203, s: -0.002478286977196144 };
   assert.ok(stayedUpright(s));
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
-  assert.ok(Math.abs(s.baseForce - -0.48480624578401543) < 1e-9, `baseForce ${s.baseForce}`);
+  assert.ok(Math.abs(s.baseForce - -0.34361270543894384) < 1e-9, `baseForce ${s.baseForce}`);
 });
 
 // ---- Straighten up: swing-up planner (base acceleration only) --------------------------------
