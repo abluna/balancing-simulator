@@ -445,7 +445,8 @@ function frame(now) {
     lastAccel = clamp(command(), -config.physics.maxBaseAccel, config.physics.maxBaseAccel);
     step(state, lastAccel, config);
     acc -= dt;
-    if (Math.round(state.t / dt) % 4 === 0) record();
+    // Once fallen, state.t is frozen: recording would append duplicates forever.
+    if (!state.fallen && Math.round(state.t / dt) % 4 === 0) record();
   }
   drawView(); drawChart(); updateReadout();
   requestAnimationFrame(frame);
