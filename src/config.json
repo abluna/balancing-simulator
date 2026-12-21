@@ -1,12 +1,16 @@
 {
   "physics": {
     "gravity": 9.81,
-    "stickLength": 1.25,
+    "lowerLength": 0.7,
+    "upperLength": 0.7,
+    "jointMass": 3,
+    "baseMass": 12,
+    "baseFriction": 1.5,
     "angularDamping": 0.05,
     "maxBaseAccel": 14,
     "maxBaseSpeed": 4,
-    "trackHalfWidth": 2.5,
-    "fallAngle": 1.5707963267948966,
+    "trackHalfWidth": 6,
+    "uprightAngle": 0.25,
     "dt": 0.004166666666666667
   },
   "tank": {
@@ -32,8 +36,56 @@
     "gapMin": 4,
     "gapMax": 9
   },
-  "start": { "angle": 0.05 },
-  "controller": { "kTheta": 40, "kOmega": 8, "kX": 0.5, "kV": 2.5 },
-  "disturbance": { "pushOmega": 1.2 },
-  "ui": { "pixelsPerMeter": 150, "historySeconds": 10, "trailLength": 120, "chartRangeDeg": 45, "windArrowPxPerN": 6, "windArrowMaxPx": 130, "waveMaxFraction": 0.85 }
+  "start": {
+    "angle1": 0.02,
+    "angle2": 0.03
+  },
+  "controller": {
+    "kX": -2.783,
+    "kV": -12.355,
+    "kTheta1": 485.274,
+    "kTheta2": -733.7,
+    "kOmega1": 8.968,
+    "kOmega2": -103.762,
+    "kS": -460.093,
+    "kSd": -62.596
+  },
+  "disturbance": {
+    "pushOmega": 0.4
+  },
+  "ui": {
+    "pixelsPerMeter": 100,
+    "historySeconds": 10,
+    "trailLength": 120,
+    "chartRangeDeg": 10,
+    "windArrowPxPerN": 6,
+    "windArrowMaxPx": 130,
+    "waveMaxFraction": 0.85,
+    "motionMinSpeed": 0.05,
+    "windStreakCount": 56,
+    "windStreakPxPerMs": 32
+  },
+  "swingUp": {
+    "decisionSeconds": 0.1,
+    "dtRoll": 0.016666666666666666,
+    "segmentSeconds": 0.1,
+    "segments": 14,
+    "samples": 70,
+    "iterations": 2,
+    "elites": 9,
+    "sigmaStart": 10,
+    "sigmaMin": 1.5,
+    "energyScale": 60,
+    "wEnergy": 1,
+    "wAngle": 2,
+    "wPos": 0.05,
+    "wVel": 0.02,
+    "wTrack": 25,
+    "trackSoftLimit": 3,
+    "catchBonus": 400,
+    "catchAngle": 0.15,
+    "catchRate": 1.2,
+    "doneSeconds": 2,
+    "seed": 12345
+  }
 }

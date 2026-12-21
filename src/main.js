@@ -1,6 +1,9 @@
 import { config } from './config.js';
+import { liquidShape } from './liquid.js';
+import { createSwingUp } from './swingup.js';
 import {
-  createState, step, autoControl, push, weightPosition, derive, clamp,
+  createState, step, autoControl, push, weightPosition, jointPosition, derive, clamp,
+  wrapAngle, isUpright,
   triggerGust, setWindEnabled, windForce,
 } from './sim.js';
 
@@ -9,7 +12,7 @@ const chart = document.getElementById('chart');
 const $ = (id) => document.getElementById(id);
 
 // Logical drawing sizes; the backing store is scaled for sharp HiDPI rendering.
-const VIEW = { w: 1000, h: 400 };
+const VIEW = { w: 1000, h: 480 };
 const CHART = { w: 1000, h: 150 };
 function setupCanvas(canvas, { w, h }) {
   const dpr = window.devicePixelRatio || 1;
@@ -22,13 +25,14 @@ function setupCanvas(canvas, { w, h }) {
 const vctx = setupCanvas(view, VIEW);
 const cctx = setupCanvas(chart, CHART);
 
-const COLORS = { accent: '#7c9cff', warm: '#ffb454', water: '#5cc8ff', wind: '#b79cff', good: '#4ade9a', bad: '#ff6b6b', muted: '#8a93a6' };
+const COLORS = { accent: '#7c9cff', warm: '#ffb454', pink: '#ff80a0', water: '#5cc8ff', wind: '#b79cff', good: '#4ade9a', bad: '#ff6b6b', muted: '#8a93a6' };
 
 let runs = 0;            // each reset gets a fresh gust sequence
 let state = createState(config);
 let auto = false;
+let lift = null;        // the swing-up planner while Straighten up is running
 let lastAccel = 0;
-let history = [];   // {t, deg}
+let history = [];   // {t, d1, d2, sl, wi, vb}
 let trail = [];     // weight positions
 const keys = new Set();   // 'ArrowLeft' | 'ArrowRight' (keyboard or on-screen buttons)
 
@@ -39,6 +43,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { keys.add(e.key); e.preventDefault(); }
   else if (e.key === 'c' || e.key === 'C') toggleAuto();
   else if (e.key === 'p' || e.key === 'P') doPush();
+  else if (e.key === 's' || e.key === 'S') doStraighten();
   else if (e.key === 'w' || e.key === 'W') toggleWind();
   else if (e.key === 'g' || e.key === 'G') doGust();
   else if (e.key === 'r' || e.key === 'R') reset();
@@ -46,11 +51,19 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.key));
 addEventListener('blur', () => keys.clear());
 
-function toggleAuto() { auto = !auto; }
+function toggleAuto() { auto = !auto; lift = null; }
 function doPush() { push(state, (Math.random() < 0.5 ? -1 : 1) * config.disturbance.pushOmega); }
+// Straighten up: plan base moves that swing the sticks upright (base acceleration only), then
+// auto-balance (switched on when the lift finishes) takes over. Press again to cancel.
+function doStraighten() {
+  if (lift) { lift = null; return; }
+  if (isUpright(state, config)) return;
+  lift = createSwingUp(config);
+  auto = false;
+  trail = [];
+}
 function toggleWind() { setWindEnabled(state, config, !state.wind.enabled); }
 function doGust() {
-  if (state.fallen) return;   // the sim is frozen; a gust would just sit there until Reset
   if (!state.wind.enabled) setWindEnabled(state, config, true);
   if (state.wind.gust) return;   // let a gust in progress finish; cutting it off would jerk the wind
   triggerGust(state, config);
@@ -59,7 +72,7 @@ function reset() {
   const windOn = state.wind.enabled;
   state = createState(config, config.wind.seed + ++runs);
   setWindEnabled(state, config, windOn);
-  history = []; trail = [];
+  history = []; trail = []; lift = null;
 }
 
 // On-screen buttons (also work on touch).
@@ -76,11 +89,20 @@ holdButton('bLeft', 'ArrowLeft');
 holdButton('bRight', 'ArrowRight');
 $('bAuto').addEventListener('click', toggleAuto);
 $('bPush').addEventListener('click', doPush);
+$('bUp').addEventListener('click', doStraighten);
 $('bReset').addEventListener('click', reset);
 $('bWind').addEventListener('click', toggleWind);
 $('bGust').addEventListener('click', doGust);
 
 function command() {
+  if (lift) {
+    if (keys.size) lift = null;                       // a key press takes over by hand
+    else {
+      const r = lift.command(state);
+      if (r.done) { lift = null; auto = true; }
+      return r.accel;
+    }
+  }
   if (auto) return autoControl(state, config);
   const a = config.physics.maxBaseAccel;
   return (keys.has('ArrowRight') ? a : 0) - (keys.has('ArrowLeft') ? a : 0);
@@ -90,8 +112,8 @@ const deg = (r) => (r * 180) / Math.PI;
 
 function record() {
   const w = weightPosition(state, config);
-  history.push({ t: state.t, deg: deg(state.theta), sl: state.s / derive(config).sMax,
-                 wi: state.wind.speed / config.wind.peakMax });
+  history.push({ t: state.t, d1: deg(wrapAngle(state.theta1)), d2: deg(wrapAngle(state.theta2)), sl: state.s / derive(config).sMax,
+                 wi: state.wind.speed / config.wind.peakMax, vb: state.v / config.physics.maxBaseSpeed });
   trail.push(w);
   if (trail.length > config.ui.trailLength) trail.shift();
   const cutoff = state.t - config.ui.historySeconds;
@@ -111,7 +133,7 @@ function roundRect(ctx, x, y, w, h, r) {
 // ---- Wind animation -------------------------------------------------------------------
 // Streaks blow across the stage in the wind's direction. Their speed, length and brightness
 // follow the live wind speed, so a gust visibly swells and fades with the physics.
-const streaks = Array.from({ length: 56 }, () => ({
+const streaks = Array.from({ length: config.ui.windStreakCount }, () => ({
   x: Math.random() * VIEW.w, y: 24 + Math.random() * (VIEW.h - 120),
   len: 0.55 + Math.random() * 0.9, spd: 0.7 + Math.random() * 0.7,
   ph: Math.random() * Math.PI * 2, w: 1 + Math.random() * 1.6,
@@ -127,7 +149,7 @@ function updateWindVisuals(dtReal) {
   if (Math.abs(v) > 0.2) windDir = Math.sign(v);
   windClock += dtReal;
   for (const s of streaks) {
-    s.x += windDir * Math.abs(v) * 32 * s.spd * dtReal;     // px/s
+    s.x += windDir * Math.abs(v) * config.ui.windStreakPxPerMs * s.spd * dtReal;     // px/s
     const reach = 40 + windVis * 120;
     if (windDir > 0 && s.x - reach > VIEW.w) { s.x = -reach; s.y = 24 + Math.random() * (VIEW.h - 120); }
     if (windDir < 0 && s.x + reach < 0) { s.x = VIEW.w + reach; s.y = 24 + Math.random() * (VIEW.h - 120); }
@@ -184,12 +206,42 @@ function drawWindOverlay(ctx, cx, cy, ppm) {
   }
 }
 
+/** Badge at the top left: which way the base is moving, and how fast. */
+function drawMotionBadge(ctx) {
+  const v = state.v, moving = Math.abs(v) > config.ui.motionMinSpeed;
+  const text = moving ? `${Math.abs(v).toFixed(1)} m/s` : 'Base still';
+  ctx.save();
+  ctx.font = '600 14px ui-sans-serif, system-ui, sans-serif';
+  const w = ctx.measureText(text).width + (moving ? 62 : 44), x = 16, y = 16, h = 30;
+  ctx.fillStyle = 'rgba(124,156,255,0.14)'; ctx.strokeStyle = 'rgba(124,156,255,0.5)'; ctx.lineWidth = 1.5;
+  roundRect(ctx, x, y, w, h, 15); ctx.fill(); ctx.stroke();
+  const cy = y + h / 2;
+  ctx.fillStyle = moving ? COLORS.accent : COLORS.muted;
+  if (moving) {
+    const dir = Math.sign(v), cx = x + 22;                    // chevron pointing the way it moves
+    ctx.beginPath();
+    ctx.moveTo(cx + dir * 8, cy); ctx.lineTo(cx - dir * 5, cy - 8); ctx.lineTo(cx - dir * 5, cy + 8);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cx + dir * 17, cy); ctx.lineTo(cx + dir * 4, cy - 8); ctx.lineTo(cx + dir * 4, cy + 8);
+    ctx.closePath(); ctx.fill();
+  } else {
+    ctx.beginPath(); ctx.arc(x + 20, cy, 4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#e4e9ff'; ctx.textAlign = 'left';
+  ctx.fillText(text, x + (moving ? 46 : 32), cy + 5);
+  ctx.restore();
+}
+
 function drawView() {
   const ctx = vctx;
   const ppm = config.ui.pixelsPerMeter;
-  const ox = VIEW.w / 2, oy = VIEW.h - 90;
-  const sx = (x) => ox + x * ppm, sy = (y) => oy - y * ppm;
   const hw = config.physics.trackHalfWidth;
+  // The track can be longer than the stage: the camera follows the base but stops at the rail ends.
+  const reach = Math.max(0, hw - VIEW.w / 2 / ppm);
+  const camX = clamp(state.x, -reach, reach);
+  const ox = VIEW.w / 2 - camX * ppm, oy = VIEW.h / 2 + 10;   // room to hang down as well as stand up
+  const sx = (x) => ox + x * ppm, sy = (y) => oy - y * ppm;
   ctx.clearRect(0, 0, VIEW.w, VIEW.h);
 
   // background
@@ -204,18 +256,18 @@ function drawView() {
   for (let m = -hw; m <= hw + 1e-9; m += 0.5) {
     const major = Math.abs(m % 1) < 1e-9;
     ctx.strokeStyle = major ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.03)';
-    ctx.beginPath(); ctx.moveTo(sx(m), 20); ctx.lineTo(sx(m), oy + 30); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx(m), 20); ctx.lineTo(sx(m), VIEW.h - 24); ctx.stroke();
     if (major) {
       ctx.fillStyle = 'rgba(255,255,255,0.28)';
       ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(m + ' m', sx(m), oy + 56);
+      ctx.fillText(m + ' m', sx(m), VIEW.h - 8);
     }
   }
   // upright reference line
   ctx.setLineDash([4, 6]);
   ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-  ctx.beginPath(); ctx.moveTo(sx(state.x), oy); ctx.lineTo(sx(state.x), sy(config.physics.stickLength) - 22); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(sx(state.x), oy); ctx.lineTo(sx(state.x), sy(config.physics.lowerLength + config.physics.upperLength) - 22); ctx.stroke();
   ctx.setLineDash([]);
 
   // rail + end stops
@@ -237,10 +289,12 @@ function drawView() {
     ctx.stroke();
   }
 
-  const L = config.physics.stickLength;
+  const L1 = config.physics.lowerLength, L2 = config.physics.upperLength;
   const px = sx(state.x);
-  const tipX = sx(state.x + L * Math.sin(state.theta)), tipY = sy(L * Math.cos(state.theta));
-  const stickColor = state.fallen ? COLORS.bad : '#dfe5f2';
+  const jt = jointPosition(state, config);
+  const jX = sx(jt.x), jY = sy(jt.y);
+  const tipX = sx(jt.x + L2 * Math.sin(state.theta2)), tipY = sy(jt.y + L2 * Math.cos(state.theta2));
+  const stickColor = '#dfe5f2';
 
   // base (cart) with shadow and wheels
   ctx.save();
@@ -253,44 +307,46 @@ function drawView() {
   ctx.fillStyle = '#1b2030';
   for (const dx of [-22, 22]) { ctx.beginPath(); ctx.arc(px + dx, oy + 20, 7, 0, Math.PI * 2); ctx.fill(); }
 
-  // angle arc
-  const arcR = 46;
-  if (!state.fallen && Math.abs(state.theta) > 0.002) {
-    ctx.strokeStyle = 'rgba(255,180,84,0.8)'; ctx.lineWidth = 2;
+  // angle arcs: lower stick at the base, upper stick at the joint
+  const arcR = 38;
+  const drawAngle = (cx, cy, theta, color) => {
+    theta = wrapAngle(theta);
+    if (Math.abs(theta) <= 0.002) return;
+    ctx.strokeStyle = color; ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(px, oy, arcR, -Math.PI / 2, -Math.PI / 2 + state.theta, state.theta < 0);
+    ctx.arc(cx, cy, arcR, -Math.PI / 2, -Math.PI / 2 + theta, theta < 0);
     ctx.stroke();
     // label on the side opposite the lean so it never sits on the stick
-    ctx.fillStyle = COLORS.warm; ctx.font = '600 12px ui-sans-serif, system-ui, sans-serif';
-    const side = state.theta >= 0 ? -1 : 1;
+    ctx.fillStyle = color; ctx.font = '600 12px ui-sans-serif, system-ui, sans-serif';
+    const side = theta >= 0 ? -1 : 1;
     ctx.textAlign = side < 0 ? 'right' : 'left';
-    ctx.fillText(deg(state.theta).toFixed(1) + '°', px + side * 10, oy - arcR - 10);
-  }
+    ctx.fillText(deg(theta).toFixed(1) + '°', cx + side * 10, cy - arcR - 8);
+  };
+  drawAngle(px, oy, state.theta1, 'rgba(255,180,84,0.85)');
+  drawAngle(jX, jY, state.theta2, 'rgba(255,128,160,0.85)');
 
-  // stick
+  // sticks
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
   ctx.strokeStyle = stickColor; ctx.lineWidth = 6; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(px, oy); ctx.lineTo(tipX, tipY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(px, oy); ctx.lineTo(jX, jY); ctx.lineTo(tipX, tipY); ctx.stroke();
   ctx.restore();
 
-  // pivot
+  // pivot and joint
   ctx.fillStyle = '#0b0e14'; ctx.strokeStyle = stickColor; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(px, oy, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  for (const [cx, cy, r] of [[px, oy, 6], [jX, jY, 8]]) {
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
 
   drawTank(ctx, tipX, tipY, ppm);
   const tc = weightPosition(state, config);
   drawWindOverlay(ctx, sx(tc.x), sy(tc.y), ppm);
+  drawMotionBadge(ctx);
 
-  // fallen banner
-  if (state.fallen) {
-    ctx.fillStyle = 'rgba(11,14,20,0.6)';
-    ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-    ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-    ctx.font = '650 28px ui-sans-serif, system-ui, sans-serif';
-    ctx.fillText('It fell after ' + state.balancedTime.toFixed(1) + ' s', VIEW.w / 2, VIEW.h / 2 - 6);
-    ctx.fillStyle = COLORS.muted; ctx.font = '14px ui-sans-serif, system-ui, sans-serif';
-    ctx.fillText('Press R or click Reset to try again', VIEW.w / 2, VIEW.h / 2 + 22);
+  // hint while the sticks are down or swinging
+  if (!isUpright(state, config) && !lift) {
+    ctx.fillStyle = COLORS.muted; ctx.font = '13px ui-sans-serif, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Press Straighten up (S), or swing them up by hand and auto-balance catches them', VIEW.w / 2, VIEW.h - 30);
   }
 }
 
@@ -298,55 +354,52 @@ function drawView() {
 function drawTank(ctx, tipX, tipY, ppm) {
   const t = config.tank, d = derive(config);
   const w = t.width, H = t.height, hl = d.hl;
-  // Free surface = first sloshing mode. Wave amplitude A from the slosh offset s, so that the
-  // liquid's center of mass shifts by (m1/mLiquid)·s (the same shift the physics model applies).
+  // The water keeps a level surface in the world and pools on whichever side is down, so it
+  // sits against the lid when the tank is upside down. The slosh offset s tilts the surface the
+  // way the first sloshing mode does: A is the wave amplitude that shifts the liquid's center of
+  // mass by (m1/mLiquid)·s, and the surface slope at the middle of that wave is A·π/w.
   const A = clamp(
     d.mLiquid > 0 ? ((Math.PI ** 2 * hl) / (2 * w)) * (d.m1 / d.mLiquid) * state.s : 0,
     -config.ui.waveMaxFraction * Math.min(hl, H - hl), config.ui.waveMaxFraction * Math.min(hl, H - hl));
-  const surf = (xi) => hl + A * Math.sin((Math.PI * xi) / w);   // surface height at lateral pos xi (m)
+  const water = liquidShape(w, H, hl, state.theta2 + Math.atan((A * Math.PI) / w));
   const X = (xi) => xi * ppm, Y = (y) => -y * ppm;
 
   ctx.save();
   ctx.translate(tipX, tipY);
-  ctx.rotate(state.theta);
+  ctx.rotate(state.theta2);
 
   ctx.save();
-  ctx.shadowColor = state.fallen ? 'rgba(255,107,107,0.5)' : 'rgba(92,200,255,0.35)';
+  ctx.shadowColor = 'rgba(92,200,255,0.35)';
   ctx.shadowBlur = 28; ctx.shadowOffsetY = 4;
   ctx.fillStyle = 'rgba(255,255,255,0.05)';
   roundRect(ctx, X(-w / 2), Y(H), w * ppm, H * ppm, 8); ctx.fill();
   ctx.restore();
 
-  // liquid (clipped to the tank interior)
-  ctx.save();
-  roundRect(ctx, X(-w / 2) + 2, Y(H) + 2, w * ppm - 4, H * ppm - 4, 6); ctx.clip();
-  ctx.beginPath();
-  ctx.moveTo(X(-w / 2), Y(0));
-  const N = 48;
-  for (let i = 0; i <= N; i++) {
-    const xi = -w / 2 + (w * i) / N;
-    ctx.lineTo(X(xi), Y(surf(xi)));
+  // liquid
+  if (water.points.length) {
+    ctx.beginPath();
+    water.points.forEach(([xi, y], i) => (i ? ctx.lineTo(X(xi), Y(y)) : ctx.moveTo(X(xi), Y(y))));
+    ctx.closePath();
+    const sp = [water.ux * water.surfaceDot, water.uy * water.surfaceDot];   // on the surface
+    const dp = [water.ux * water.deepDot, water.uy * water.deepDot];         // at the lowest point
+    const lg = ctx.createLinearGradient(X(sp[0]), Y(sp[1]), X(dp[0]), Y(dp[1]));
+    lg.addColorStop(0, 'rgba(110,210,255,0.92)');
+    lg.addColorStop(1, 'rgba(25,100,210,0.92)');
+    ctx.fillStyle = lg; ctx.fill();
+    if (water.surface) {
+      ctx.beginPath();
+      ctx.moveTo(X(water.surface[0][0]), Y(water.surface[0][1]));
+      ctx.lineTo(X(water.surface[1][0]), Y(water.surface[1][1]));
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.stroke();
+    }
   }
-  ctx.lineTo(X(w / 2), Y(0));
-  ctx.closePath();
-  const lg = ctx.createLinearGradient(0, Y(hl + Math.abs(A)), 0, Y(0));
-  lg.addColorStop(0, 'rgba(110,210,255,0.92)');
-  lg.addColorStop(1, 'rgba(25,100,210,0.92)');
-  ctx.fillStyle = lg; ctx.fill();
-  // surface highlight
-  ctx.beginPath();
-  for (let i = 0; i <= N; i++) {
-    const xi = -w / 2 + (w * i) / N;
-    i ? ctx.lineTo(X(xi), Y(surf(xi))) : ctx.moveTo(X(xi), Y(surf(xi)));
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.restore();
 
-  // glass walls (open top) and a glint
-  ctx.strokeStyle = state.fallen ? COLORS.bad : 'rgba(235,242,255,0.85)';
+  // glass walls (a closed tank, so the water stays in when it hangs upside down) and a glint
+  ctx.strokeStyle = 'rgba(235,242,255,0.85)';
   ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(X(-w / 2), Y(H)); ctx.lineTo(X(-w / 2), Y(0)); ctx.lineTo(X(w / 2), Y(0)); ctx.lineTo(X(w / 2), Y(H));
+  ctx.closePath();
   ctx.stroke();
   ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(X(-w / 2 + 0.035), Y(H - 0.03)); ctx.lineTo(X(-w / 2 + 0.035), Y(0.06)); ctx.stroke();
@@ -361,9 +414,9 @@ function drawChart() {
   const range = config.ui.chartRangeDeg; // values beyond are clamped
   const yOf = (d) => mid - (clamp(d, -range, range) / range) * (mid - pad);
 
-  // gridlines at ±30°, 0
+  // gridlines at ±half the range, 0
   ctx.font = '10.5px ui-sans-serif, system-ui, sans-serif'; ctx.textAlign = 'left';
-  for (const d of [30, 0, -30]) {
+  for (const d of [range / 2, 0, -range / 2]) {
     ctx.strokeStyle = d === 0 ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.06)';
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, yOf(d)); ctx.lineTo(W, yOf(d)); ctx.stroke();
@@ -371,7 +424,7 @@ function drawChart() {
     ctx.fillText(d + '°', 8, yOf(d) - 4);
   }
   ctx.fillStyle = COLORS.muted; ctx.textAlign = 'right';
-  ctx.fillText('stick angle (orange) · liquid slosh (blue) · wind (violet) · last ' + config.ui.historySeconds + ' s', W - 10, 14);
+  ctx.fillText('lower stick (orange) · upper stick (pink) · liquid slosh (blue) · wind (violet) · base speed (green) · last ' + config.ui.historySeconds + ' s', W - 10, 14);
 
   if (history.length < 2) return;
   const t1 = state.t, t0 = t1 - config.ui.historySeconds;
@@ -379,7 +432,7 @@ function drawChart() {
 
   // area fill to zero line
   ctx.beginPath();
-  history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yOf(h.deg)) : ctx.moveTo(xOf(h.t), yOf(h.deg))));
+  history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yOf(h.d1)) : ctx.moveTo(xOf(h.t), yOf(h.d1))));
   ctx.lineTo(xOf(history[history.length - 1].t), mid);
   ctx.lineTo(xOf(history[0].t), mid);
   ctx.closePath();
@@ -390,10 +443,13 @@ function drawChart() {
   ctx.fillStyle = fill; ctx.fill();
 
   // line
-  ctx.strokeStyle = COLORS.warm; ctx.lineWidth = 2; ctx.lineJoin = 'round';
-  ctx.beginPath();
-  history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yOf(h.deg)) : ctx.moveTo(xOf(h.t), yOf(h.deg))));
-  ctx.stroke();
+  ctx.lineWidth = 2; ctx.lineJoin = 'round';
+  for (const [key, color] of [['d1', COLORS.warm], ['d2', COLORS.pink]]) {
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yOf(h[key])) : ctx.moveTo(xOf(h.t), yOf(h[key]))));
+    ctx.stroke();
+  }
 
   // liquid slosh offset, normalised to the tank's slosh limit (±1 spans the chart height)
   const yS = (v) => mid - clamp(v, -1, 1) * (mid - pad);
@@ -408,22 +464,32 @@ function drawChart() {
   history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yS(h.wi)) : ctx.moveTo(xOf(h.t), yS(h.wi))));
   ctx.stroke(); ctx.setLineDash([]);
 
+  // base speed, signed (above the middle line = moving right), normalised to the speed limit
+  ctx.strokeStyle = COLORS.good; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  history.forEach((h, i) => (i ? ctx.lineTo(xOf(h.t), yS(h.vb)) : ctx.moveTo(xOf(h.t), yS(h.vb))));
+  ctx.stroke();
+
   // current-value dot
   const last = history[history.length - 1];
-  ctx.fillStyle = COLORS.warm;
-  ctx.beginPath(); ctx.arc(xOf(last.t), yOf(last.deg), 4, 0, Math.PI * 2); ctx.fill();
+  for (const [key, color] of [['d1', COLORS.warm], ['d2', COLORS.pink]]) {
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(xOf(last.t), yOf(last[key]), 4, 0, Math.PI * 2); ctx.fill();
+  }
 }
 
 function updateReadout() {
   const w = weightPosition(state, config);
   $('rx').textContent = w.x.toFixed(2);
   $('ry').textContent = w.y.toFixed(2);
-  $('rth').textContent = deg(state.theta).toFixed(1);
-  $('rom').textContent = deg(state.omega).toFixed(0);
+  $('rth').textContent = deg(wrapAngle(state.theta1)).toFixed(1);
+  $('rth2').textContent = deg(wrapAngle(state.theta2)).toFixed(1);
   $('rbx').textContent = state.x.toFixed(2);
   $('rt').textContent = state.balancedTime.toFixed(1);
   $('ra').textContent = lastAccel.toFixed(1);
   $('rws').textContent = (state.s * 100).toFixed(1);
+  $('rbf').textContent = state.baseForce.toFixed(0);                      // + = base pushes the load right
+  $('rwf').textContent = windForce(state.wind.speed, config).toFixed(1);
   const wv = state.wind.speed, wEl = $('rwind');
   wEl.classList.toggle('off', !state.wind.enabled);
   wEl.textContent = !state.wind.enabled ? 'Wind off'
@@ -431,9 +497,12 @@ function updateReadout() {
     : `Wind ${wv > 0 ? '→' : '←'} ${Math.abs(wv).toFixed(1)} m/s`;
   $('bWind').classList.toggle('on', state.wind.enabled);
   $('bWind').textContent = state.wind.enabled ? 'Wind: ON' : 'Wind: OFF';
-  $('rmode').textContent = auto ? 'Auto-balance' : 'Manual';
-  $('status').textContent = state.fallen ? 'Fallen' : 'Balancing';
-  $('status').classList.toggle('fallen', state.fallen);
+  $('rmode').textContent = lift ? 'Straightening' : auto ? 'Auto-balance' : 'Manual';
+  $('bUp').textContent = lift ? 'Cancel lift' : 'Straighten up';
+  $('bUp').classList.toggle('on', !!lift);
+  const up = isUpright(state, config);
+  $('status').textContent = lift ? 'Lifting' : up ? 'Upright' : 'Swinging';
+  $('status').classList.toggle('swinging', !up && !lift);
   $('bAuto').classList.toggle('on', auto);
   $('bAuto').textContent = auto ? 'Auto-balance: ON' : 'Auto-balance';
 }
@@ -449,8 +518,7 @@ function frame(now) {
     lastAccel = clamp(command(), -config.physics.maxBaseAccel, config.physics.maxBaseAccel);
     step(state, lastAccel, config);
     acc -= dt;
-    // Once fallen, state.t is frozen: recording would append duplicates forever.
-    if (!state.fallen && Math.round(state.t / dt) % 4 === 0) record();
+    if (Math.round(state.t / dt) % 4 === 0) record();
   }
   drawView(); drawChart(); updateReadout();
   requestAnimationFrame(frame);
