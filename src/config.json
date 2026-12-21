@@ -35,5 +35,5 @@
   "start": { "angle": 0.05 },
   "controller": { "kTheta": 40, "kOmega": 8, "kX": 0.5, "kV": 2.5 },
   "disturbance": { "pushOmega": 1.2 },
-  "ui": { "pixelsPerMeter": 150, "historySeconds": 10, "trailLength": 120 }
+  "ui": { "pixelsPerMeter": 150, "historySeconds": 10, "trailLength": 120, "chartRangeDeg": 45, "windArrowPxPerN": 6, "windArrowMaxPx": 130, "waveMaxFraction": 0.85 }
 }

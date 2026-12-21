@@ -15,6 +15,9 @@
 //     peakMin/Max         gust peak wind speed range, m/s
 //     durMin/Max          gust length range, s (smooth bell-shaped rise and fall)
 //     gapMin/Max          calm time between gusts, s
+//   ui.chartRangeDeg      angle chart shows ±this many degrees
+//   ui.windArrowPxPerN    wind force arrow length, pixels per newton (capped at ui.windArrowMaxPx)
+//   ui.waveMaxFraction    liquid wave amplitude cap, as a fraction of the free depth above/below the surface
 //   controller            auto-balance: accel = kTheta*θ + kOmega*ω + kX*x + kV*v
 import config from './config.json' with { type: 'json' };
 export { config };

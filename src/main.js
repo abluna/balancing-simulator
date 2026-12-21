@@ -171,7 +171,7 @@ function drawWindOverlay(ctx, cx, cy, ppm) {
   }
   // force arrow on the upwind side of the tank
   const F = windForce(v, config);
-  const len = clamp(F * 6, -130, 130);
+  const len = clamp(F * config.ui.windArrowPxPerN, -config.ui.windArrowMaxPx, config.ui.windArrowMaxPx);
   if (state.wind.enabled && Math.abs(len) > 5) {
     const sgn = Math.sign(len), half = (config.tank.width * ppm) / 2 + 8;
     const head = cx - sgn * half, tail = head - len;
@@ -301,7 +301,7 @@ function drawTank(ctx, tipX, tipY, ppm) {
   // liquid's center of mass shifts by (m1/mLiquid)·s (the same shift the physics model applies).
   const A = clamp(
     d.mLiquid > 0 ? ((Math.PI ** 2 * hl) / (2 * w)) * (d.m1 / d.mLiquid) * state.s : 0,
-    -0.85 * Math.min(hl, H - hl), 0.85 * Math.min(hl, H - hl));
+    -config.ui.waveMaxFraction * Math.min(hl, H - hl), config.ui.waveMaxFraction * Math.min(hl, H - hl));
   const surf = (xi) => hl + A * Math.sin((Math.PI * xi) / w);   // surface height at lateral pos xi (m)
   const X = (xi) => xi * ppm, Y = (y) => -y * ppm;
 
@@ -357,7 +357,7 @@ function drawChart() {
   const ctx = cctx;
   const W = CHART.w, H = CHART.h, mid = H / 2, pad = 6;
   ctx.clearRect(0, 0, W, H);
-  const range = 45; // chart shows ±45° (values beyond are clamped)
+  const range = config.ui.chartRangeDeg; // values beyond are clamped
   const yOf = (d) => mid - (clamp(d, -range, range) / range) * (mid - pad);
 
   // gridlines at ±45°, 0
