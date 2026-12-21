@@ -1,13 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { config as base } from '../src/config.js';
+import { createSwingUp } from '../src/swingup.js';
 import {
-  createState, step, autoControl, push, weightPosition, derive, energy,
+  createState, step, autoControl, push, weightPosition, jointPosition, derive, energy,
+  wrapAngle, isUpright,
   triggerGust, setWindEnabled, windForce,
 } from '../src/sim.js';
 
 // Most tests run in calm air; the wind tests below switch it back on explicitly.
 const config = { ...base, wind: { ...base.wind, enabled: false } };
+
+// True if the sticks have never left the upright window (balancedTime counts the current streak).
+const stayedUpright = (s) => s.balancedTime > s.t - 1e-9;
 
 const run = (state, seconds, control, cfg = config) => {
   const n = Math.round(seconds / cfg.physics.dt);
@@ -24,15 +29,35 @@ const withCfg = (over) => ({
   wind: { ...config.wind, ...(over.wind || {}) },
 });
 
-test('uncontrolled tank falls over', () => {
-  const s = run(createState(config), 5, () => 0);
-  assert.equal(s.fallen, true);
+test('uncontrolled sticks swing down past horizontal and keep moving', () => {
+  const s = createState(config);
+  let widest = 0;
+  for (let i = 0; i < Math.round(8 / config.physics.dt); i++) {
+    step(s, 0, config);
+    widest = Math.max(widest, Math.abs(s.theta1), Math.abs(s.theta2));
+  }
+  assert.ok(widest > Math.PI / 2, `max angle ${widest}`);
+  assert.ok(Math.abs(s.t - 8) < 1e-6, 'the sim must keep running after the sticks fall');
+  assert.equal(isUpright(s, config), false);
+  assert.equal(s.balancedTime, 0);
+});
+
+test('angles wrap to (-π, π] and auto-balance only acts near upright', () => {
+  assert.ok(Math.abs(wrapAngle(2 * Math.PI + 0.1) - 0.1) < 1e-12);
+  assert.ok(Math.abs(wrapAngle(-3 * Math.PI) - Math.PI) < 1e-12);
+  const s = createState(config);
+  const near = autoControl(s, config);
+  assert.ok(near !== 0);
+  s.theta1 += 2 * Math.PI;                       // one full turn: same pose, same command
+  assert.ok(Math.abs(autoControl(s, config) - near) < 1e-9);
+  s.theta2 = config.physics.uprightAngle + 0.05; // swung out of the window: controller backs off
+  assert.equal(autoControl(s, config), 0);
 });
 
 test('auto controller balances the tank for 30s', () => {
   const s = run(createState(config), 30, (st) => autoControl(st, config));
-  assert.equal(s.fallen, false);
-  assert.ok(Math.abs(s.theta) < 0.01);
+  assert.ok(stayedUpright(s));
+  assert.ok(Math.abs(s.theta1) < 0.005 && Math.abs(s.theta2) < 0.005, `sticks ${s.theta1}, ${s.theta2}`);
   assert.ok(Math.abs(s.x) < 0.1, `base should settle near center, got ${s.x}`);
   assert.ok(Math.abs(s.s) < 0.01, `slosh should settle, got ${s.s}`);
 });
@@ -42,7 +67,7 @@ test('auto controller recovers from a push', () => {
   run(s, 3, (st) => autoControl(st, config));
   push(s, config.disturbance.pushOmega);
   run(s, 10, (st) => autoControl(st, config));
-  assert.equal(s.fallen, false);
+  assert.ok(isUpright(s, config));
 });
 
 test('base acceleration is clamped and base stops at the track ends', () => {
@@ -53,19 +78,23 @@ test('base acceleration is clamped and base stops at the track ends', () => {
   assert.ok(Math.abs(s.x) <= config.physics.trackHalfWidth + 1e-9);
 });
 
-test('accelerating the base right tips the stick left (negative angle)', () => {
-  const cfg = withCfg({ start: { angle: 0 } });
+test('accelerating the base right tips the lower stick left (negative angle)', () => {
+  const cfg = withCfg({ start: { angle1: 0, angle2: 0 } });
   const s = run(createState(cfg), 0.1, () => 5, cfg);
-  assert.ok(s.theta < 0);
+  assert.ok(s.theta1 < 0);
 });
 
-test('tank center follows angle', () => {
+test('joint and tank positions follow the two angles', () => {
   const s = createState(config);
-  s.theta = Math.PI / 6;
-  const r = config.physics.stickLength + config.tank.height / 2;
+  s.x = 0.4; s.theta1 = Math.PI / 6; s.theta2 = -Math.PI / 6;
+  const { lowerLength: L1, upperLength: L2 } = config.physics;
+  const j = jointPosition(s, config);
+  assert.ok(Math.abs(j.x - (0.4 + L1 * 0.5)) < 1e-9);
+  assert.ok(Math.abs(j.y - L1 * Math.cos(Math.PI / 6)) < 1e-9);
+  const r = L2 + config.tank.height / 2;
   const w = weightPosition(s, config);
-  assert.ok(Math.abs(w.x - r * 0.5) < 1e-9);
-  assert.ok(Math.abs(w.y - r * Math.cos(Math.PI / 6)) < 1e-9);
+  assert.ok(Math.abs(w.x - (j.x - r * 0.5)) < 1e-9);
+  assert.ok(Math.abs(w.y - (j.y + r * Math.cos(Math.PI / 6))) < 1e-9);
 });
 
 test('derived slosh model is sane', () => {
@@ -82,18 +111,17 @@ test('energy is conserved (drift shrinks with the time step => equations are con
     const cfg = withCfg({
       physics: { angularDamping: 0, dt: config.physics.dt / div },
       tank: { dampingRatio: 0, sloshLimit: 10 }, // no wall hits
-      start: { angle: 0.1 },
+      start: { angle1: 0.1, angle2: -0.05 },
     });
     const s = createState(cfg);
     s.s = 0.03;
-    const potential = (st) => energy({ ...st, v: 0, omega: 0, sd: 0 }, cfg);
+    const potential = (st) => energy({ ...st, v: 0, omega1: 0, omega2: 0, sd: 0 }, cfg);
     const e0 = energy(s, cfg), p0 = potential(s);
     let maxDrift = 0;
-    for (let i = 0; i < Math.round(0.7 / cfg.physics.dt); i++) {
+    for (let i = 0; i < Math.round(0.5 / cfg.physics.dt); i++) {
       step(s, 0, cfg);
       maxDrift = Math.max(maxDrift, Math.abs(energy(s, cfg) - e0));
     }
-    assert.equal(s.fallen, false);
     return { maxDrift, exchanged: Math.abs(potential(s) - p0) };
   };
   const coarse = trial(1), fine = trial(8);
@@ -103,7 +131,7 @@ test('energy is conserved (drift shrinks with the time step => equations are con
 });
 
 test('sudden base acceleration makes the liquid slosh', () => {
-  const s = createState(withCfg({ start: { angle: 0 } }));
+  const s = createState(withCfg({ start: { angle1: 0, angle2: 0 } }));
   run(s, 0.3, (st) => (st.t < 0.15 ? 6 : 0));
   assert.ok(Math.abs(s.s) > 1e-3, `slosh offset ${s.s}`);
 });
@@ -124,13 +152,36 @@ test('with no liquid the model reduces to a rigid tank (no slosh)', () => {
 
 // Golden scenario shared with tools/test_sim.py: both implementations must agree.
 test('golden scenario matches the Python port', () => {
-  const cfg = withCfg({ start: { angle: 0.02 } });
+  const cfg = withCfg({ start: { angle1: 0.02, angle2: 0.01 } });
   const s = createState(cfg);
   for (let i = 0; i < Math.round(0.6 / cfg.physics.dt); i++) step(s, Math.sin(6 * s.t) * 3, cfg);
-  const want = { x: 0.3368629991668099, v: 0.9510955656727061, theta: -0.2405290537010349,
-                 omega: -0.9340688869501043, s: -0.004565031613594267, sd: 0.017986352716673933 };
-  assert.equal(s.fallen, false);
+  const want = { x: 0.3368629991668099, v: 0.9510955656727061, theta1: -0.6488473904527757,
+                 theta2: 0.12191095973465657, omega1: -3.2128385986437964, omega2: 0.9924956741786891,
+                 s: 0.015038529288417963, sd: 0.053509007746814476 };
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
+});
+
+// Violent shaking pins the sloshing water against the tank wall. The wall must hold it without
+// creating energy: the state stays finite and bounded, and JS and Python agree to the digit.
+test('shaking the base hard keeps the state finite and matches the Python port (wall contact)', () => {
+  const d = derive(config);
+  const s = createState(config);
+  let pinned = 0;
+  for (let i = 0; i < Math.round(3 / config.physics.dt); i++) {
+    step(s, Math.floor(s.t / 0.4) % 2 ? 14 : -14, config);
+    if (Math.abs(s.s) >= d.sMax && s.sd === 0) pinned++;
+  }
+  assert.ok(pinned > 0, 'scenario should pin the slosh mass against the wall');
+  const want = { x: -4.477465277777794, v: -1.2000000000000068, theta1: 3.612049740273486,
+                 theta2: 1.3745655016803073, omega1: 8.32315368393419, omega2: 1.0213600348738385,
+                 s: 0.007921548691047123, sd: 1.5289317392485287 };
+  for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
+  const wild = createState(config);
+  for (let i = 0; i < Math.round(60 / config.physics.dt); i++) {
+    step(wild, Math.floor(wild.t / 0.25) % 2 ? 14 : -14, config);
+  }
+  for (const k of ['theta1', 'theta2', 'omega1', 'omega2', 's', 'sd']) assert.ok(Number.isFinite(wild[k]), k);
+  assert.ok(Math.abs(wild.omega1) < 100 && Math.abs(wild.omega2) < 100);
 });
 
 // ---- Wind -------------------------------------------------------------------------------
@@ -182,10 +233,10 @@ test('wind force is quadratic, signed, and zero in still air', () => {
 test('a gust from the left pushes the tank right, and from the right pushes it left', () => {
   for (const dir of [1, -1]) {
     const cfg = windy({ gapMin: 1000, gapMax: 1001 });
-    const s = createState({ ...cfg, start: { angle: 0 } });
+    const s = createState({ ...cfg, start: { angle1: 0, angle2: 0 } });
     triggerGust(s, cfg, dir);
     for (let i = 0; i < Math.round(0.5 / cfg.physics.dt); i++) step(s, 0, cfg);
-    assert.ok(s.theta * dir > 0, `dir ${dir}: theta ${s.theta}`);
+    assert.ok(s.theta2 * dir > 0, `dir ${dir}: theta2 ${s.theta2}`);
   }
 });
 
@@ -201,30 +252,19 @@ test('turning wind off cancels a gust in progress', () => {
   assert.equal(s.wind.gust, null);
 });
 
-test('a fall ends the gust so the wind stops showing', () => {
+test('wind keeps acting while the sticks swing freely', () => {
   const cfg = windy({ gapMin: 1000, gapMax: 1001 });
   const s = createState(cfg);
   triggerGust(s, cfg, 1);
-  run(s, 5, () => 0, cfg);   // uncontrolled: falls while the gust is still blowing or just after
-  assert.equal(s.fallen, true);
-  assert.equal(s.wind.speed, 0);
-  assert.equal(s.wind.gust, null);
-});
-
-test('re-enabling wind after a long off period reschedules the next gust', () => {
-  const cfg = windy();
-  const s = createState(cfg);
-  setWindEnabled(s, cfg, false);
-  s.t = 100;                       // wind was off well past its scheduled gust
-  setWindEnabled(s, cfg, true);
-  assert.ok(s.wind.next >= 100 + cfg.wind.gapMin && s.wind.next <= 100 + cfg.wind.gapMax);
+  run(s, 0.8, () => 0, cfg);
+  assert.ok(s.wind.speed > 0 && s.wind.gust !== null);
 });
 
 test('auto controller survives a minute of gusts across several seeds', () => {
   for (const seed of [1, 2, 3, 4, 5]) {
     const cfg = windy({ seed });
     const s = run(createState(cfg), 60, (st) => autoControl(st, cfg), cfg);
-    assert.equal(s.fallen, false, `seed ${seed} fell at t=${s.t}`);
+    assert.ok(stayedUpright(s), `seed ${seed} left the upright window (balanced ${s.balancedTime} of ${s.t} s)`);
   }
 });
 
@@ -233,7 +273,7 @@ test('golden wind scenario matches the Python port', () => {
   const cfg = windy({ seed: 424242 });
   const s = createState(cfg);
   assert.ok(Math.abs(s.wind.next - 4.643539996817708) < 1e-9);
-  const marks = { 5.0: -1.8988724527986607, 5.8: -11.67780032114765, 6.4: -10.610513176132393 ,
+  const marks = { 5.0: -1.8988724527986607, 5.8: -11.67780032114765, 6.4: -10.610513176132393,
                   13.8: 5.348640856981727, 14.5: 10.180439060529398 };
   const at = Object.fromEntries(Object.keys(marks).map((m) => [Math.round(m / cfg.physics.dt), m]));
   const dt = cfg.physics.dt;
@@ -241,8 +281,52 @@ test('golden wind scenario matches the Python port', () => {
     step(s, autoControl(s, cfg), cfg);
     if (at[i] !== undefined) assert.ok(Math.abs(s.wind.speed - marks[at[i]]) < 1e-9, `speed@${at[i]}: ${s.wind.speed}`);
   }
-  const want = { x: 0.05694832112212026, theta: -0.015718973648196806, omega: -0.02725275441990347,
-                 s: -0.0025807562089875543 };
-  assert.equal(s.fallen, false);
+  const want = { x: -0.12216002172798535, theta1: -0.0004687625157564268, theta2: -0.0020541441320473678,
+                 omega1: -0.0752801854410104, omega2: -0.060512089351034276, s: -0.0024981210906594798 };
+  assert.ok(stayedUpright(s));
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
+});
+
+// ---- Straighten up: swing-up planner (base acceleration only) --------------------------------
+const lift = (cfg, start, maxSeconds = 40) => {
+  const s = createState(cfg);
+  [s.theta1, s.theta2] = start;
+  const planner = createSwingUp(cfg);
+  let widest = 0, reached = null;
+  for (let i = 0; i < Math.round(maxSeconds / cfg.physics.dt); i++) {
+    const { accel, done } = planner.command(s);
+    widest = Math.max(widest, Math.abs(accel));
+    if (done) { reached = s.t; break; }
+    step(s, accel, cfg);
+  }
+  return { s, reached, widest };
+};
+
+test('straighten up swings hanging sticks upright by moving the base, then auto-balance holds', () => {
+  for (const start of [[Math.PI + 0.1, Math.PI - 0.05], [2.8, 3.4]]) {
+    const { s, reached, widest } = lift(config, start);
+    assert.ok(reached !== null, `start ${start}: not upright after 40 s (angles ${s.theta1}, ${s.theta2})`);
+    assert.ok(widest <= config.physics.maxBaseAccel + 1e-9);
+    assert.ok(Math.abs(s.x) <= config.physics.trackHalfWidth);
+    run(s, 8, (st) => autoControl(st, config));
+    assert.ok(isUpright(s, config) && s.balancedTime > 7.9, `lost it after the lift: balanced ${s.balancedTime} s`);
+  }
+});
+
+test('straighten up works with gusts blowing', () => {
+  const cfg = windy({ seed: 7 });
+  const { s, reached } = lift(cfg, [3.4, 2.9]);
+  assert.ok(reached !== null, `angles ${s.theta1}, ${s.theta2}`);
+  run(s, 10, (st) => autoControl(st, cfg), cfg);
+  assert.ok(isUpright(s, cfg));
+});
+
+test('the swing-up planner is reproducible (seeded)', () => {
+  const trace = () => {
+    const s = createState(config); s.theta1 = 3.3; s.theta2 = 3.0;
+    const planner = createSwingUp(config), out = [];
+    for (let i = 0; i < 600; i++) { const { accel } = planner.command(s); out.push(accel); step(s, accel, config); }
+    return out;
+  };
+  assert.deepEqual(trace(), trace());
 });

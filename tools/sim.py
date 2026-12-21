@@ -19,7 +19,8 @@ def clamp(v, lo, hi):
 
 def derive(cfg):
     """Derived tank/liquid constants (recomputed on each call; cheap enough, cached by caller)."""
-    g, L = cfg["physics"]["gravity"], cfg["physics"]["stickLength"]
+    g = cfg["physics"]["gravity"]
+    L1, L2 = cfg["physics"]["lowerLength"], cfg["physics"]["upperLength"]
     t = cfg["tank"]
     w, H = t["width"], t["height"]
     hl = t["fill"] * H
@@ -32,16 +33,19 @@ def derive(cfg):
     m0 = t["tankMass"] + m_rigid_liquid
     y_rigid = (t["tankMass"] * H / 2 + m_rigid_liquid * hl / 2) / m0 if m0 > 0 else 0.0
     I0 = t["tankMass"] * (w * w + H * H) / 12 + m_rigid_liquid * (w * w + hl * hl) / 12
-    L0 = L + y_rigid
-    u = L + hl / 2
+    L0 = L2 + y_rigid
+    u = L2 + hl / 2
+    mj = cfg["physics"]["jointMass"]
+    damp = cfg["physics"]["angularDamping"]
     return {
-        "hl": hl, "m_liquid": m_liquid, "m0": m0, "m1": m1, "ratio": ratio,
-        "omega1": omega1, "I0": I0, "L0": L0, "u": u,
+        "hl": hl, "m_liquid": m_liquid, "m0": m0, "m1": m1, "mj": mj, "ratio": ratio,
+        "omega1": omega1, "I0": I0, "L0": L0, "u": u, "L1": L1, "L2": L2,
         "ks": m1 * omega1 ** 2,
         "cs": 2 * t["dampingRatio"] * m1 * omega1,
         "s_max": t["sloshLimit"] * w,
-        "c_theta": cfg["physics"]["angularDamping"] * (m0 * L0 * L0 + I0 + m1 * u * u),
-        "r_wind": L + H / 2,
+        "c1": damp * (mj + m0 + m1) * L1 * L1,
+        "c2": damp * (m0 * L0 * L0 + I0 + m1 * u * u),
+        "r_wind": L2 + H / 2,
         "wind_area": H * t["depth"],
     }
 
@@ -116,36 +120,122 @@ def wind_force(speed, cfg, d=None):
 
 
 def create_state(cfg, wind_seed=None):
-    return {"t": 0.0, "x": 0.0, "v": 0.0, "theta": cfg["start"]["angle"],
-            "omega": 0.0, "s": 0.0, "sd": 0.0, "fallen": False, "wind": create_wind(cfg, cfg["wind"]["seed"] if wind_seed is None else wind_seed)}
+    return {"t": 0.0, "x": 0.0, "v": 0.0,
+            "theta1": cfg["start"]["angle1"], "theta2": cfg["start"]["angle2"],
+            "omega1": 0.0, "omega2": 0.0, "s": 0.0, "sd": 0.0, "balancedTime": 0.0,
+            "wind": create_wind(cfg, cfg["wind"]["seed"] if wind_seed is None else wind_seed)}
+
+
+def wrap_angle(a):
+    """Wrap an angle to (-pi, pi]; the sticks can swing all the way around."""
+    two_pi = 2 * math.pi
+    r = a - two_pi * round(a / two_pi)
+    return math.pi if r == -math.pi else r
+
+
+def is_upright(s, cfg):
+    """Both sticks within physics.uprightAngle of vertical (where auto-balance acts)."""
+    lim = cfg["physics"]["uprightAngle"]
+    return abs(wrap_angle(s["theta1"])) < lim and abs(wrap_angle(s["theta2"])) < lim
+
+
+def joint_position(s, cfg):
+    L1 = cfg["physics"]["lowerLength"]
+    return s["x"] + L1 * math.sin(s["theta1"]), L1 * math.cos(s["theta1"])
 
 
 def weight_position(s, cfg):
-    r = cfg["physics"]["stickLength"] + cfg["tank"]["height"] / 2
-    return s["x"] + r * math.sin(s["theta"]), r * math.cos(s["theta"])
+    jx, jy = joint_position(s, cfg)
+    r = cfg["physics"]["upperLength"] + cfg["tank"]["height"] / 2
+    return jx + r * math.sin(s["theta2"]), jy + r * math.cos(s["theta2"])
 
 
 def auto_control(s, cfg):
+    """Linear state feedback; does nothing until both sticks are within the upright window."""
+    if not is_upright(s, cfg):
+        return 0.0
     k = cfg["controller"]
-    return k["kTheta"] * s["theta"] + k["kOmega"] * s["omega"] + k["kX"] * s["x"] + k["kV"] * s["v"]
+    return (k["kX"] * s["x"] + k["kV"] * s["v"]
+            + k["kTheta1"] * wrap_angle(s["theta1"]) + k["kTheta2"] * wrap_angle(s["theta2"])
+            + k["kOmega1"] * s["omega1"] + k["kOmega2"] * s["omega2"]
+            + k["kS"] * s["s"] + k["kSd"] * s["sd"])
+
+
+def _bodies(s, d):
+    """The joint, rigid-tank and sloshing masses: (mass, jx, jy, ax, ay) over q = [th1, th2, s]."""
+    th1, th2, w1, w2, sl, sd = s["theta1"], s["theta2"], s["omega1"], s["omega2"], s["s"], s["sd"]
+    c1, s1, c2, s2 = math.cos(th1), math.sin(th1), math.cos(th2), math.sin(th2)
+    L1, L0, u = d["L1"], d["L0"], d["u"]
+    return [
+        (d["mj"], [L1 * c1, 0.0, 0.0], [-L1 * s1, 0.0, 0.0],
+         -L1 * s1 * w1 * w1, -L1 * c1 * w1 * w1),
+        (d["m0"], [L1 * c1, L0 * c2, 0.0], [-L1 * s1, -L0 * s2, 0.0],
+         -L1 * s1 * w1 * w1 - L0 * s2 * w2 * w2, -L1 * c1 * w1 * w1 - L0 * c2 * w2 * w2),
+        (d["m1"], [L1 * c1, u * c2 - sl * s2, c2], [-L1 * s1, -u * s2 - sl * c2, -s2],
+         -L1 * s1 * w1 * w1 - u * s2 * w2 * w2 - 2 * sd * s2 * w2 - sl * c2 * w2 * w2,
+         -L1 * c1 * w1 * w1 - u * c2 * w2 * w2 - 2 * sd * c2 * w2 + sl * s2 * w2 * w2),
+    ]
 
 
 def energy(s, cfg, d=None):
     d = d or derive(cfg)
     g = cfg["physics"]["gravity"]
-    th, w, sl, sd, v = s["theta"], s["omega"], s["s"], s["sd"], s["v"]
-    c, sn = math.cos(th), math.sin(th)
-    T = (0.5 * d["m0"] * (v * v + 2 * v * d["L0"] * w * c + d["L0"] ** 2 * w * w)
-         + 0.5 * d["I0"] * w * w
-         + 0.5 * d["m1"] * (v * v + 2 * v * ((d["u"] * w + sd) * c - sl * w * sn)
-                            + (d["u"] * w + sd) ** 2 + sl * sl * w * w))
-    V = g * (d["m0"] * d["L0"] * c + d["m1"] * (d["u"] * c - sl * sn)) + 0.5 * d["ks"] * sl * sl
+    th1, th2, w2, sl, v = s["theta1"], s["theta2"], s["omega2"], s["s"], s["v"]
+    qd = [s["omega1"], s["omega2"], s["sd"]]
+    T = 0.5 * d["I0"] * w2 * w2
+    for m, jx, jy, _, _ in _bodies(s, d):
+        vx = v + sum(jx[i] * qd[i] for i in range(3))
+        vy = sum(jy[i] * qd[i] for i in range(3))
+        T += 0.5 * m * (vx * vx + vy * vy)
+    c1, c2, s2 = math.cos(th1), math.cos(th2), math.sin(th2)
+    V = (g * ((d["mj"] + d["m0"] + d["m1"]) * d["L1"] * c1 + d["m0"] * d["L0"] * c2
+              + d["m1"] * (d["u"] * c2 - sl * s2)) + 0.5 * d["ks"] * sl * sl)
     return T + V
 
 
+def _solve(A, b, n):
+    """Solve A x = b by Gaussian elimination with partial pivoting (A, b are modified)."""
+    for i in range(n):
+        piv = max(range(i, n), key=lambda r: abs(A[r][i]))
+        A[i], A[piv] = A[piv], A[i]
+        b[i], b[piv] = b[piv], b[i]
+        for r in range(i + 1, n):
+            f = A[r][i] / A[i][i]
+            for c in range(i, n):
+                A[r][c] -= f * A[i][c]
+            b[r] -= f * b[i]
+    x = [0.0] * n
+    for i in range(n - 1, -1, -1):
+        total = b[i] - sum(A[i][c] * x[c] for c in range(i + 1, n))
+        x[i] = total / A[i][i]
+    return x
+
+
+def _accelerations(s, d, g, a_actual, F, pinned):
+    """[th1'', th2'', s''] for the current state; with `pinned` the slosh coordinate is held
+    fixed (sd = 0) and only th1'' and th2'' are solved."""
+    th1, th2, w1, w2, sl = s["theta1"], s["theta2"], s["omega1"], s["omega2"], s["s"]
+    sd = 0.0 if pinned else s["sd"]
+    c1, s1, c2, s2 = math.cos(th1), math.sin(th1), math.cos(th2), math.sin(th2)
+    n = 2 if pinned or d["m1"] <= 1e-9 else 3
+
+    Q = [g * (d["mj"] + d["m0"] + d["m1"]) * d["L1"] * s1 - d["c1"] * w1 + d["c2"] * (w2 - w1) + F * d["L1"] * c1,
+         g * (d["m0"] * d["L0"] * s2 + d["m1"] * (d["u"] * s2 + sl * c2)) - d["c2"] * (w2 - w1) + F * d["r_wind"] * c2,
+         g * d["m1"] * s2 - d["ks"] * sl - d["cs"] * sd]
+    M = [[0.0, 0.0, 0.0], [0.0, d["I0"], 0.0], [0.0, 0.0, 0.0]]
+    rhs = list(Q)
+    for m, jx, jy, ax, ay in _bodies({**s, "sd": sd}, d):
+        if m == 0:
+            continue
+        for i in range(3):
+            for j in range(3):
+                M[i][j] += m * (jx[i] * jx[j] + jy[i] * jy[j])
+            rhs[i] -= m * (jx[i] * (ax + a_actual) + jy[i] * ay)
+    sol = _solve([row[:n] for row in M[:n]], rhs[:n], n)
+    return [sol[0], sol[1], sol[2] if n == 3 else 0.0]
+
+
 def step(s, accel_cmd, cfg, d=None):
-    if s["fallen"]:
-        return s
     d = d or derive(cfg)
     p = cfg["physics"]
     dt = p["dt"]
@@ -161,30 +251,22 @@ def step(s, accel_cmd, cfg, d=None):
         a_actual = 0.0
 
     update_wind(s, cfg)
-    wind_n = wind_force(s["wind"]["speed"], cfg, d)
+    F = wind_force(s["wind"]["speed"], cfg, d)
 
-    g = p["gravity"]
-    th, w, sl, sd = s["theta"], s["omega"], s["s"], s["sd"]
-    c, sn = math.cos(th), math.sin(th)
-    K0 = d["m0"] * d["L0"] + d["m1"] * d["u"]
-    M11 = d["m0"] * d["L0"] ** 2 + d["I0"] + d["m1"] * (d["u"] ** 2 + sl * sl)
-    rhs1 = (-d["c_theta"] * w - 2 * d["m1"] * sl * sd * w
-            - a_actual * (K0 * c - d["m1"] * sl * sn)
-            + g * (K0 * sn + d["m1"] * sl * c)
-            + wind_n * d["r_wind"] * c)
-    sdd = 0.0
-    if d["m1"] > 1e-9:
-        M12, M22 = d["m1"] * d["u"], d["m1"]
-        rhs2 = (-a_actual * d["m1"] * c + d["m1"] * sl * w * w + g * d["m1"] * sn
-                - d["ks"] * sl - d["cs"] * sd)
-        det = M11 * M22 - M12 * M12
-        alpha = (rhs1 * M22 - M12 * rhs2) / det
-        sdd = (M11 * rhs2 - M12 * rhs1) / det
-    else:
-        alpha = rhs1 / M11
+    # Slosh mass pinned against a tank wall and still being pushed into it: the wall holds it, so
+    # solve the sticks with s fixed (otherwise the sticks feel an outward slosh the wall then
+    # cancels, which creates energy).
+    acc = _accelerations(s, d, p["gravity"], a_actual, F, False)
+    sdd = acc[2]
+    if d["m1"] > 1e-9 and abs(s["s"]) >= d["s_max"] and math.copysign(1.0, s["s"]) * sdd > 0:
+        s["sd"] = 0.0
+        acc = _accelerations(s, d, p["gravity"], a_actual, F, True)
+        sdd = 0.0
 
-    s["omega"] += alpha * dt
-    s["theta"] += s["omega"] * dt
+    s["omega1"] += acc[0] * dt
+    s["omega2"] += acc[1] * dt
+    s["theta1"] += s["omega1"] * dt
+    s["theta2"] += s["omega2"] * dt
     s["sd"] += sdd * dt
     s["s"] += s["sd"] * dt
     if abs(s["s"]) > d["s_max"]:
@@ -194,19 +276,16 @@ def step(s, accel_cmd, cfg, d=None):
             s["sd"] = -cfg["tank"]["wallRestitution"] * s["sd"]
 
     s["t"] += dt
-    if abs(s["theta"]) > p["fallAngle"]:
-        s["fallen"] = True
-        # The sim is frozen from here on: end the gust so the UI doesn't keep showing wind.
-        s["wind"]["gust"], s["wind"]["speed"] = None, 0.0
+    s["balancedTime"] = s["balancedTime"] + dt if is_upright(s, cfg) else 0.0
     return s
 
 
 def push(s, delta_omega):
-    s["omega"] += delta_omega
+    s["omega2"] += delta_omega
 
 
 def simulate(cfg, seconds, control=auto_control, push_at=None):
-    """Run a scenario; returns (final_state, rows) with rows of (t, x, theta, omega, s)."""
+    """Run a scenario; returns (final_state, rows) with rows of (t, x, theta1, theta2, s)."""
     d = derive(cfg)
     s = create_state(cfg)
     rows = []
@@ -216,5 +295,5 @@ def simulate(cfg, seconds, control=auto_control, push_at=None):
         if i == push_step:
             push(s, cfg["disturbance"]["pushOmega"])
         step(s, control(s, cfg), cfg, d)
-        rows.append((s["t"], s["x"], s["theta"], s["omega"], s["s"]))
+        rows.append((s["t"], s["x"], s["theta1"], s["theta2"], s["s"]))
     return s, rows

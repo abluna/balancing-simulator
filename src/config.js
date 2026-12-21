@@ -1,8 +1,10 @@
 // All tunable numbers live in config.json (shared with the Python tools).
 // Units: meters, seconds, radians, kg.
-//   physics.stickLength   pivot (on the base) to the bottom of the tank
+//   physics.lowerLength   base pivot to the joint (massless stick)
+//   physics.upperLength   joint to the bottom of the tank (massless stick)
+//   physics.jointMass     point mass at the joint, kg
 //   physics.maxBaseAccel  the only "lever": base acceleration limit, m/s^2
-//   physics.fallAngle     |angle| beyond this = fallen
+//   physics.uprightAngle  both sticks within this (rad) of vertical = upright; auto-balance only acts here
 //   physics.dt            fixed physics step
 //   tank.width/height     tank outer size; depth is the (z) thickness for liquid mass
 //   tank.fill             liquid depth as a fraction of tank height
@@ -18,6 +20,20 @@
 //   ui.chartRangeDeg      angle chart shows ±this many degrees
 //   ui.windArrowPxPerN    wind force arrow length, pixels per newton (capped at ui.windArrowMaxPx)
 //   ui.waveMaxFraction    liquid wave amplitude cap, as a fraction of the free depth above/below the surface
-//   controller            auto-balance: accel = kTheta*θ + kOmega*ω + kX*x + kV*v
+//   start.angle1/angle2   initial lower / upper stick angles, rad
+//   swingUp               Straighten-up planner (src/swingup.js): every decisionSeconds it samples
+//                         base-acceleration plans (segments x segmentSeconds long, `samples` per
+//                         iteration, refined over `iterations` using the best `elites`), rolls them
+//                         out at dtRoll and scores them; the plan with the lowest cost wins.
+//     sigmaStart/Min      spread of sampled accelerations, m/s^2
+//     energyScale, wEnergy  pull the total energy to that of standing upright
+//     wAngle/wPos/wVel    keep angles, base position and base speed small
+//     wTrack/trackSoftLimit  push back before the base reaches the rail ends, m
+//     catchBonus/catchAngle/catchRate  reward plans that end inside the balance controller's catch
+//                         window (both angles within catchAngle rad, both rates under catchRate rad/s)
+//     doneSeconds         balanced this long = lift finished
+//     seed                seeds the sampler, so a lift is reproducible
+//   controller            auto-balance: accel = kX*x + kV*v + kTheta1*θ1 + kTheta2*θ2 + kOmega1*ω1 + kOmega2*ω2 + kS*s + kSd*s'
+//                         (LQR gains; regenerate with `cd tools && python3 tune.py`)
 import config from './config.json' with { type: 'json' };
 export { config };

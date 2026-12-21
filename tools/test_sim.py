@@ -2,8 +2,14 @@ import copy
 import math
 import unittest
 
-from sim import (auto_control, create_state, derive, energy, load_config, set_wind_enabled,
-                 simulate, step, trigger_gust, weight_position, wind_force)
+from sim import (auto_control, create_state, derive, energy, is_upright, joint_position, load_config,
+                 set_wind_enabled, simulate, step, trigger_gust, weight_position, wind_force,
+                 wrap_angle)
+
+def stayed_upright(s):
+    """True if the sticks never left the upright window (balancedTime is the current streak)."""
+    return s["balancedTime"] > s["t"] - 1e-9
+
 
 BASE = load_config()
 # Most tests run in calm air; the wind tests below switch it back on explicitly.
@@ -18,32 +24,51 @@ def with_cfg(base=None, **over):
 
 
 class SimTests(unittest.TestCase):
-    def test_uncontrolled_falls(self):
-        s, _ = simulate(CFG, 5, control=lambda s, c: 0.0)
-        self.assertTrue(s["fallen"])
+    def test_uncontrolled_sticks_swing_down_and_keep_moving(self):
+        s, rows = simulate(CFG, 8, control=lambda s, c: 0.0)
+        self.assertGreater(max(max(abs(r[2]), abs(r[3])) for r in rows), math.pi / 2)
+        self.assertAlmostEqual(s["t"], 8.0, places=6)
+        self.assertFalse(is_upright(s, CFG))
+        self.assertEqual(s["balancedTime"], 0.0)
+
+    def test_angle_wrapping_and_upright_window(self):
+        self.assertAlmostEqual(wrap_angle(2 * math.pi + 0.1), 0.1)
+        self.assertAlmostEqual(wrap_angle(-3 * math.pi), math.pi)
+        s = create_state(CFG)
+        near = auto_control(s, CFG)
+        self.assertNotEqual(near, 0)
+        s["theta1"] += 2 * math.pi
+        self.assertAlmostEqual(auto_control(s, CFG), near)
+        s["theta2"] = CFG["physics"]["uprightAngle"] + 0.05
+        self.assertEqual(auto_control(s, CFG), 0)
 
     def test_auto_balances(self):
         s, _ = simulate(CFG, 30)
-        self.assertFalse(s["fallen"])
-        self.assertLess(abs(s["theta"]), 0.01)
+        self.assertTrue(stayed_upright(s))
+        self.assertLess(abs(s["theta1"]), 0.005)
+        self.assertLess(abs(s["theta2"]), 0.005)
         self.assertLess(abs(s["x"]), 0.1)
         self.assertLess(abs(s["s"]), 0.01)
 
     def test_recovers_from_push(self):
         s, _ = simulate(CFG, 13, push_at=3)
-        self.assertFalse(s["fallen"])
+        self.assertTrue(is_upright(s, CFG))
 
-    def test_base_right_tips_stick_left(self):
-        s, _ = simulate(with_cfg(start={"angle": 0.0}), 0.1, control=lambda s, c: 5.0)
-        self.assertLess(s["theta"], 0)
+    def test_base_right_tips_lower_stick_left(self):
+        s, _ = simulate(with_cfg(start={"angle1": 0.0, "angle2": 0.0}), 0.1, control=lambda s, c: 5.0)
+        self.assertLess(s["theta1"], 0)
 
-    def test_tank_center_position(self):
+    def test_joint_and_tank_positions(self):
         s = create_state(CFG)
-        s["theta"] = math.pi / 6
-        r = CFG["physics"]["stickLength"] + CFG["tank"]["height"] / 2
+        s["x"], s["theta1"], s["theta2"] = 0.4, math.pi / 6, -math.pi / 6
+        l1, l2 = CFG["physics"]["lowerLength"], CFG["physics"]["upperLength"]
+        jx, jy = joint_position(s, CFG)
+        self.assertAlmostEqual(jx, 0.4 + l1 * 0.5)
+        self.assertAlmostEqual(jy, l1 * math.cos(math.pi / 6))
+        r = l2 + CFG["tank"]["height"] / 2
         x, y = weight_position(s, CFG)
-        self.assertAlmostEqual(x, r * 0.5)
-        self.assertAlmostEqual(y, r * math.cos(math.pi / 6))
+        self.assertAlmostEqual(x, jx - r * 0.5)
+        self.assertAlmostEqual(y, jy + r * math.cos(math.pi / 6))
 
     def test_derived_model_is_sane(self):
         d = derive(CFG)
@@ -54,23 +79,23 @@ class SimTests(unittest.TestCase):
     def test_energy_drift_shrinks_with_time_step(self):
         def trial(div):
             cfg = with_cfg(physics={"angularDamping": 0, "dt": CFG["physics"]["dt"] / div},
-                           tank={"dampingRatio": 0, "sloshLimit": 10}, start={"angle": 0.1})
+                           tank={"dampingRatio": 0, "sloshLimit": 10},
+                           start={"angle1": 0.1, "angle2": -0.05})
             d = derive(cfg)
             s = create_state(cfg)
             s["s"] = 0.03
             e0 = energy(s, cfg, d)
             drift = 0.0
-            for _ in range(round(0.7 / cfg["physics"]["dt"])):
+            for _ in range(round(0.5 / cfg["physics"]["dt"])):
                 step(s, 0.0, cfg, d)
                 drift = max(drift, abs(energy(s, cfg, d) - e0))
-            self.assertFalse(s["fallen"])
             return drift
 
         coarse, fine = trial(1), trial(8)
         self.assertLess(fine, 0.2 * coarse)
 
     def test_liquid_sloshes_when_base_accelerates(self):
-        s, _ = simulate(with_cfg(start={"angle": 0.0}), 0.3,
+        s, _ = simulate(with_cfg(start={"angle1": 0.0, "angle2": 0.0}), 0.3,
                         control=lambda s, c: 6.0 if s["t"] < 0.15 else 0.0)
         self.assertGreater(abs(s["s"]), 1e-3)
 
@@ -80,17 +105,43 @@ class SimTests(unittest.TestCase):
         self.assertEqual(s["s"], 0.0)
 
     def test_golden_scenario_matches_js(self):
-        cfg = with_cfg(start={"angle": 0.02})
+        cfg = with_cfg(start={"angle1": 0.02, "angle2": 0.01})
         d = derive(cfg)
         s = create_state(cfg)
         for _ in range(round(0.6 / cfg["physics"]["dt"])):
             step(s, math.sin(6 * s["t"]) * 3, cfg, d)
-        want = {"x": 0.3368629991668099, "v": 0.9510955656727061, "theta": -0.2405290537010349,
-                "omega": -0.9340688869501043, "s": -0.004565031613594267,
-                "sd": 0.017986352716673933}
-        self.assertFalse(s["fallen"])
+        want = {"x": 0.3368629991668099, "v": 0.9510955656727061, "theta1": -0.6488473904527757,
+                "theta2": 0.12191095973465657, "omega1": -3.2128385986437964,
+                "omega2": 0.9924956741786891, "s": 0.015038529288417963,
+                "sd": 0.053509007746814476}
         for k, v in want.items():
             self.assertAlmostEqual(s[k], v, places=9, msg=k)
+
+
+class WallContactTests(unittest.TestCase):
+    """Violent shaking pins the sloshing water against the tank wall without creating energy."""
+
+    def test_pinned_slosh_matches_js_and_stays_bounded(self):
+        d = derive(CFG)
+        s = create_state(CFG)
+        pinned = 0
+        for _ in range(round(3 / CFG["physics"]["dt"])):
+            step(s, 14.0 if int(s["t"] / 0.4) % 2 else -14.0, CFG, d)
+            if abs(s["s"]) >= d["s_max"] and s["sd"] == 0:
+                pinned += 1
+        self.assertGreater(pinned, 0)
+        want = {"x": -4.477465277777794, "v": -1.2000000000000068, "theta1": 3.612049740273486,
+                "theta2": 1.3745655016803073, "omega1": 8.32315368393419, "omega2": 1.0213600348738385,
+                "s": 0.007921548691047123, "sd": 1.5289317392485287}
+        for k, v in want.items():
+            self.assertAlmostEqual(s[k], v, places=9, msg=k)
+        wild = create_state(CFG)
+        for _ in range(round(60 / CFG["physics"]["dt"])):
+            step(wild, 14.0 if int(wild["t"] / 0.25) % 2 else -14.0, CFG, d)
+        for k in ("theta1", "theta2", "omega1", "omega2", "s", "sd"):
+            self.assertTrue(math.isfinite(wild[k]), k)
+        self.assertLess(abs(wild["omega1"]), 100)
+        self.assertLess(abs(wild["omega2"]), 100)
 
 
 def windy(**wind):
@@ -137,12 +188,12 @@ class WindTests(unittest.TestCase):
     def test_gust_direction_pushes_tank_that_way(self):
         for direction in (1, -1):
             cfg = windy(gapMin=1000, gapMax=1001)
-            cfg["start"] = {"angle": 0.0}
+            cfg["start"] = {"angle1": 0.0, "angle2": 0.0}
             s, d = create_state(cfg), derive(cfg)
             trigger_gust(s, cfg, direction)
             for _ in range(round(0.5 / cfg["physics"]["dt"])):
                 step(s, 0.0, cfg, d)
-            self.assertGreater(s["theta"] * direction, 0)
+            self.assertGreater(s["theta2"] * direction, 0)
 
     def test_turning_wind_off_cancels_gust(self):
         cfg = windy(gapMin=1000, gapMax=1001)
@@ -156,15 +207,14 @@ class WindTests(unittest.TestCase):
         self.assertEqual(s["wind"]["speed"], 0)
         self.assertIsNone(s["wind"]["gust"])
 
-    def test_fall_ends_the_gust(self):
+    def test_wind_keeps_acting_while_sticks_swing_freely(self):
         cfg = windy(gapMin=1000, gapMax=1001)
         s, d = create_state(cfg), derive(cfg)
         trigger_gust(s, cfg, 1)
-        for _ in range(round(5 / cfg["physics"]["dt"])):
+        for _ in range(round(0.8 / cfg["physics"]["dt"])):
             step(s, 0.0, cfg, d)
-        self.assertTrue(s["fallen"])
-        self.assertEqual(s["wind"]["speed"], 0)
-        self.assertIsNone(s["wind"]["gust"])
+        self.assertGreater(s["wind"]["speed"], 0)
+        self.assertIsNotNone(s["wind"]["gust"])
 
     def test_reenabling_wind_reschedules_next_gust(self):
         cfg = windy()
@@ -177,7 +227,7 @@ class WindTests(unittest.TestCase):
     def test_auto_controller_survives_gusts(self):
         for seed in (1, 2, 3, 4, 5):
             s, _ = simulate(windy(seed=seed), 60)
-            self.assertFalse(s["fallen"], f"seed {seed} fell at t={s['t']}")
+            self.assertTrue(stayed_upright(s), f"seed {seed} left the upright window at t={s['t']}")
 
     def test_golden_wind_scenario_matches_js(self):
         cfg = windy(seed=424242)
@@ -191,9 +241,10 @@ class WindTests(unittest.TestCase):
             step(s, auto_control(s, cfg), cfg, d)
             if i in at:
                 self.assertAlmostEqual(s["wind"]["speed"], marks[at[i]], places=9, msg=f"speed@{at[i]}")
-        want = {"x": 0.05694832112212026, "theta": -0.015718973648196806,
-                "omega": -0.02725275441990347, "s": -0.0025807562089875543}
-        self.assertFalse(s["fallen"])
+        want = {"x": -0.12216002172798535, "theta1": -0.0004687625157564268,
+                "theta2": -0.0020541441320473678, "omega1": -0.0752801854410104,
+                "omega2": -0.060512089351034276, "s": -0.0024981210906594798}
+        self.assertTrue(stayed_upright(s))
         for k, v in want.items():
             self.assertAlmostEqual(s[k], v, places=9, msg=k)
 

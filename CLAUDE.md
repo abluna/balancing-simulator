@@ -1,20 +1,20 @@
 # balancing-simulator
 
 ## Overview
-An inverted-pendulum simulator: a stick carrying a rectangular tank of water, balanced by moving its base left/right (the only input is base acceleration). The water sloshes and pushes back on the stick, and random wind gusts shove the tank. Outputs: tank position, stick angle, angular velocity, liquid slosh offset, time balanced.
+A double inverted-pendulum simulator: two stacked sticks (hinged at a joint mass) carrying a rectangular tank of water, balanced by moving its base left/right (the only input is base acceleration). The water sloshes and pushes back on the stick, and random wind gusts shove the tank. Outputs: tank position, both stick angles, liquid slosh offset, time upright. The sticks may swing freely all the way down; a Straighten-up button swings them back up using base acceleration only (a sampling-based planner, `src/swingup.js`) and hands over to auto-balance.
 
-Physics: Lagrangian model of stick + tank (rigid mass) + first-mode sloshing mass on a spring/damper (Abramson/Housner equivalent mechanical model). Wind: seeded random gusts (smooth sin² envelope, random direction/peak/length) apply a drag force ½ρ·Cd·A·v|v| at the tank center; the PRNG (mulberry32) and schedule are identical in JS and Python so both suites check a golden wind scenario. Tank/liquid constants are derived in `derive()` from `tank.*` in `config.json`; `energy()` exists for conservation tests.
+Physics: Lagrangian model of lower stick + joint mass + upper stick + tank (rigid mass) + first-mode sloshing mass on a spring/damper (Abramson/Housner equivalent mechanical model). Wind: seeded random gusts (smooth sin² envelope, random direction/peak/length) apply a drag force ½ρ·Cd·A·v|v| at the tank center; the PRNG (mulberry32) and schedule are identical in JS and Python so both suites check a golden wind scenario. Tank/liquid constants are derived in `derive()` from `tank.*` in `config.json`; `energy()` exists for conservation tests.
 
 ## Tech stack
 Plain JavaScript (ES modules) + HTML canvas for the interactive sim; stdlib-only Python in `tools/` for offline tuning. No dependencies. Needs JSON import attributes: Node >= 20.10 for tests, and a recent browser (Chrome 123+, Safari 17.2+, Firefox 138+). Node's built-in test runner / unittest.
 
-Layout: `src/config.json` (tunables, shared by JS and Python; `config.js` re-exports it), `src/sim.js` (pure physics), `src/main.js` (UI/input), `index.html`, `test/`, `tools/` (`sim.py` port of sim.js, `tune.py` gain search, `test_sim.py`). Keep `tools/sim.py` in step with `src/sim.js` (both suites check the same golden scenario).
+Layout: `src/config.json` (tunables, shared by JS and Python; `config.js` re-exports it), `src/sim.js` (pure physics), `src/liquid.js` (water shape for drawing: level surface in a closed tank), `src/swingup.js` (Straighten-up planner, JS only: `tools/sim.py` mirrors the physics and auto-balance, not this), `src/main.js` (UI/input), `index.html`, `test/`, `tools/` (`sim.py` port of sim.js, `tune.py` LQR gain design, `test_sim.py`). Keep `tools/sim.py` in step with `src/sim.js` (both suites check the same golden scenario).
 
 ## Commands
 - Install: none
 - Run: `npm start`, then open http://localhost:8000
 - Test: `npm test` and `cd tools && python3 -m unittest -q test_sim`
-- Tune gains: `cd tools && python3 tune.py`
+- Design gains (LQR on the linearised sim, then scored on pushes and gusts): `cd tools && python3 tune.py`; paste its `controller` block into `src/config.json`
 
 ## Conventions
 - Keep changes small and focused; one commit per logical change.

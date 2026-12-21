@@ -42,7 +42,7 @@
   #status { color: var(--good); }
   #rwind { color: #b79cff; min-width: 150px; justify-content: center; }
   #rwind.off { color: var(--muted); }
-  #status.fallen { color: var(--bad); }
+  #status.swinging { color: var(--warm); }
 
   .card {
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
@@ -86,11 +86,11 @@
 <body>
 <div class="app">
   <header>
-    <h1>Balancing Simulator<small>Keep the tank of water upright — the only lever is the base.</small></h1>
+    <h1>Balancing Simulator<small>Keep the tank of water upright on two stacked sticks — the only lever is the base.</small></h1>
     <div class="pills">
       <div class="pill" id="rmode">Manual</div>
       <div class="pill" id="rwind">Wind calm</div>
-      <div class="pill" id="status">Balancing</div>
+      <div class="pill" id="status">Upright</div>
     </div>
   </header>
 
@@ -98,12 +98,12 @@
   <div class="card"><canvas id="chart"></canvas></div>
 
   <div class="stats">
-    <div class="stat hero"><span>Angle</span><b><i id="rth" style="font-style:normal">0</i><em>°</em></b></div>
-    <div class="stat"><span>Angular velocity</span><b><i id="rom" style="font-style:normal">0</i><em>°/s</em></b></div>
+    <div class="stat hero"><span>Lower stick</span><b><i id="rth" style="font-style:normal">0</i><em>°</em></b></div>
+    <div class="stat"><span>Upper stick</span><b><i id="rth2" style="font-style:normal">0</i><em>°</em></b></div>
     <div class="stat"><span>Tank x</span><b><i id="rx" style="font-style:normal">0</i><em>m</em></b></div>
     <div class="stat"><span>Tank height</span><b><i id="ry" style="font-style:normal">0</i><em>m</em></b></div>
     <div class="stat"><span>Base x</span><b><i id="rbx" style="font-style:normal">0</i><em>m</em></b></div>
-    <div class="stat"><span>Time balanced</span><b><i id="rt" style="font-style:normal">0</i><em>s</em></b></div>
+    <div class="stat"><span>Time upright</span><b><i id="rt" style="font-style:normal">0</i><em>s</em></b></div>
     <div class="stat"><span>Base accel</span><b><i id="ra" style="font-style:normal">0</i><em>m/s²</em></b></div>
     <div class="stat"><span>Liquid slosh</span><b><i id="rws" style="font-style:normal">0</i><em>cm</em></b></div>
   </div>
@@ -113,10 +113,11 @@
     <button class="hold" id="bRight" aria-label="Move base right">Right →</button>
     <button class="primary" id="bAuto">Auto-balance</button>
     <button id="bPush">Push</button>
+    <button class="toggle" id="bUp">Straighten up</button>
     <button class="toggle on" id="bWind">Wind: ON</button>
     <button id="bGust">Gust</button>
     <button id="bReset">Reset</button>
-    <div class="hint"><kbd>←</kbd> <kbd>→</kbd> move · <kbd>C</kbd> auto · <kbd>P</kbd> push · <kbd>W</kbd> wind · <kbd>G</kbd> gust · <kbd>R</kbd> reset</div>
+    <div class="hint"><kbd>←</kbd> <kbd>→</kbd> move · <kbd>C</kbd> auto · <kbd>P</kbd> push · <kbd>S</kbd> straighten · <kbd>W</kbd> wind · <kbd>G</kbd> gust · <kbd>R</kbd> reset</div>
   </div>
 </div>
 <script type="module" src="src/main.js"></script>
