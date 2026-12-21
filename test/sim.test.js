@@ -211,6 +211,15 @@ test('a fall ends the gust so the wind stops showing', () => {
   assert.equal(s.wind.gust, null);
 });
 
+test('re-enabling wind after a long off period reschedules the next gust', () => {
+  const cfg = windy();
+  const s = createState(cfg);
+  setWindEnabled(s, cfg, false);
+  s.t = 100;                       // wind was off well past its scheduled gust
+  setWindEnabled(s, cfg, true);
+  assert.ok(s.wind.next >= 100 + cfg.wind.gapMin && s.wind.next <= 100 + cfg.wind.gapMax);
+});
+
 test('auto controller survives a minute of gusts across several seeds', () => {
   for (const seed of [1, 2, 3, 4, 5]) {
     const cfg = windy({ seed });

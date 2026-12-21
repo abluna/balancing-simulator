@@ -166,6 +166,14 @@ class WindTests(unittest.TestCase):
         self.assertEqual(s["wind"]["speed"], 0)
         self.assertIsNone(s["wind"]["gust"])
 
+    def test_reenabling_wind_reschedules_next_gust(self):
+        cfg = windy()
+        s = create_state(cfg)
+        set_wind_enabled(s, cfg, False)
+        s["t"] = 100.0
+        set_wind_enabled(s, cfg, True)
+        self.assertTrue(100 + cfg["wind"]["gapMin"] <= s["wind"]["next"] <= 100 + cfg["wind"]["gapMax"])
+
     def test_auto_controller_survives_gusts(self):
         for seed in (1, 2, 3, 4, 5):
             s, _ = simulate(windy(seed=seed), 60)
