@@ -33,6 +33,9 @@ let trail = [];     // weight positions
 const keys = new Set();   // 'ArrowLeft' | 'ArrowRight' (keyboard or on-screen buttons)
 
 addEventListener('keydown', (e) => {
+  // Ignore auto-repeat (holding C/P/R would re-fire) and shortcuts like Cmd+C / Ctrl+P.
+  if (e.metaKey || e.ctrlKey || e.altKey) { keys.clear(); return; }
+  if (e.repeat) { if (e.key.startsWith('Arrow')) e.preventDefault(); return; }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { keys.add(e.key); e.preventDefault(); }
   else if (e.key === 'c' || e.key === 'C') toggleAuto();
   else if (e.key === 'p' || e.key === 'P') doPush();
