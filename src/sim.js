@@ -42,6 +42,8 @@ export function derive(config) {
   const mj = config.physics.jointMass;
   d = {
     hl, mLiquid, m0, m1, mj, ratio, omega1, I0, L0, u, L1, L2,
+    mCart: config.physics.baseMass,                   // the cart the sticks stand on
+    mLoad: mj + m0 + m1,                              // everything the cart carries
     ks: m1 * omega1 * omega1,
     cs: 2 * t.dampingRatio * m1 * omega1,
     sMax: t.sloshLimit * w,
@@ -125,6 +127,7 @@ export function createState(config, windSeed = config.wind.seed) {
     s: 0,                       // slosh offset (m, along tank lateral axis)
     sd: 0,                      // slosh velocity
     balancedTime: 0,            // seconds both sticks have stayed upright (resets when one swings out)
+    baseForce: 0,               // horizontal force (N) the cart exerts on the sticks and tank, + = right
     wind: createWind(config, windSeed),
   };
 }
@@ -174,32 +177,32 @@ export function autoControl(state, config) {
     k.kS * state.s + k.kSd * state.sd;
 }
 
-// The three masses that move with the stick angles: the joint, the rigid tank, the sloshing water.
-// Returns, for each, its mass and Jacobian rows (x and y) over q = [θ1, θ2, s], plus J̇q̇.
+// The three loads: the joint, the rigid tank, the sloshing water. For each, its mass and the
+// Jacobian rows (x and y) over q = [x, θ1, θ2, s] (x = the cart), plus the J̇q̇ acceleration terms.
 function bodies(state, d) {
   const { theta1: th1, theta2: th2, omega1: w1, omega2: w2, s, sd } = state;
   const c1 = Math.cos(th1), s1 = Math.sin(th1), c2 = Math.cos(th2), s2 = Math.sin(th2);
   const { L1, L0, u } = d;
   return [
-    { m: d.mj, jx: [L1 * c1, 0, 0], jy: [-L1 * s1, 0, 0],
+    { m: d.mj, jx: [1, L1 * c1, 0, 0], jy: [0, -L1 * s1, 0, 0],
       ax: -L1 * s1 * w1 * w1, ay: -L1 * c1 * w1 * w1 },
-    { m: d.m0, jx: [L1 * c1, L0 * c2, 0], jy: [-L1 * s1, -L0 * s2, 0],
+    { m: d.m0, jx: [1, L1 * c1, L0 * c2, 0], jy: [0, -L1 * s1, -L0 * s2, 0],
       ax: -L1 * s1 * w1 * w1 - L0 * s2 * w2 * w2, ay: -L1 * c1 * w1 * w1 - L0 * c2 * w2 * w2 },
-    { m: d.m1, jx: [L1 * c1, u * c2 - s * s2, c2], jy: [-L1 * s1, -u * s2 - s * c2, -s2],
+    { m: d.m1, jx: [1, L1 * c1, u * c2 - s * s2, c2], jy: [0, -L1 * s1, -u * s2 - s * c2, -s2],
       ax: -L1 * s1 * w1 * w1 - u * s2 * w2 * w2 - 2 * sd * s2 * w2 - s * c2 * w2 * w2,
       ay: -L1 * c1 * w1 * w1 - u * c2 * w2 * w2 - 2 * sd * c2 * w2 + s * s2 * w2 * w2 },
   ];
 }
 
-/** Total mechanical energy of sticks+tank+slosh (J), excluding base-motion work. For tests. */
+/** Total mechanical energy of cart+sticks+tank+slosh (J). For tests and the swing-up planner. */
 export function energy(state, config) {
   const d = derive(config), g = config.physics.gravity;
   const { theta1: th1, theta2: th2, omega1: w1, omega2: w2, s, sd, v } = state;
-  const qd = [w1, w2, sd];
-  let T = 0.5 * d.I0 * w2 * w2;
+  const qd = [v, w1, w2, sd];
+  let T = 0.5 * d.mCart * v * v + 0.5 * d.I0 * w2 * w2;
   for (const b of bodies(state, d)) {
-    const vx = v + b.jx[0] * qd[0] + b.jx[1] * qd[1] + b.jx[2] * qd[2];
-    const vy = b.jy[0] * qd[0] + b.jy[1] * qd[1] + b.jy[2] * qd[2];
+    let vx = 0, vy = 0;
+    for (let i = 0; i < 4; i++) { vx += b.jx[i] * qd[i]; vy += b.jy[i] * qd[i]; }
     T += 0.5 * b.m * (vx * vx + vy * vy);
   }
   const c1 = Math.cos(th1), c2 = Math.cos(th2), s2 = Math.sin(th2);
@@ -230,71 +233,91 @@ function solve(A, b, n) {
 }
 
 /**
- * Accelerations [θ1'', θ2'', s''] for the current state. With `pinned`, the slosh coordinate is
- * held fixed (sd = 0) and only θ1'' and θ2'' are solved.
+ * Horizontal force (N) the cart exerts on the load for accelerations `acc` = [x'', θ1'', θ2'', s'']
+ * (+ = right). Only the three loads carry momentum (the sticks are massless) and the only other
+ * horizontal force on them is the wind, so  Σ mᵢ·(world x-acceleration of mᵢ) = F_cart + F_wind.
  */
-function accelerations(state, d, g, aActual, F, pinned) {
-  const { theta1: th1, theta2: th2, omega1: w1, omega2: w2, s } = state;
+function cartForceOnLoad(state, d, acc, windN) {
+  let total = 0;
+  for (const b of bodies(state, d)) {
+    total += b.m * (b.jx[0] * acc[0] + b.jx[1] * acc[1] + b.jx[2] * acc[2] + b.jx[3] * acc[3] + b.ax);
+  }
+  return total - windN;
+}
+
+/**
+ * Accelerations [x'', θ1'', θ2'', s''] for the current state, given the motor force on the cart
+ * and the wind force on the tank. The cart is a real mass (it is pushed back by the load). With
+ * `pinned`, the slosh coordinate is held fixed (sd = 0) and only the other three are solved.
+ */
+function accelerations(state, d, p, motorN, windN, pinned) {
+  const g = p.gravity;
+  const { theta1: th1, theta2: th2, omega1: w1, omega2: w2, s, v } = state;
   const sd = pinned ? 0 : state.sd;
   const c1 = Math.cos(th1), s1 = Math.sin(th1), c2 = Math.cos(th2), s2 = Math.sin(th2);
-  const n = pinned || d.m1 <= 1e-9 ? 2 : 3;
+  const n = pinned || d.m1 <= 1e-9 ? 3 : 4;
 
-  // Generalized forces: gravity, damping (base pivot and joint), spring/damper, wind.
+  // Generalized forces: motor + wind + rolling friction on the cart, gravity, damping (base
+  // pivot and joint), the slosh spring/damper, and the wind on each angle.
   const Q = [
-    g * (d.mj + d.m0 + d.m1) * d.L1 * s1 - d.c1 * w1 + d.c2 * (w2 - w1) + F * d.L1 * c1,
-    g * (d.m0 * d.L0 * s2 + d.m1 * (d.u * s2 + s * c2)) - d.c2 * (w2 - w1) + F * d.rWind * c2,
+    motorN + windN - p.baseFriction * v,
+    g * (d.mj + d.m0 + d.m1) * d.L1 * s1 - d.c1 * w1 + d.c2 * (w2 - w1) + windN * d.L1 * c1,
+    g * (d.m0 * d.L0 * s2 + d.m1 * (d.u * s2 + s * c2)) - d.c2 * (w2 - w1) + windN * d.rWind * c2,
     g * d.m1 * s2 - d.ks * s - d.cs * sd,
   ];
-  const M = [[0, 0, 0], [0, d.I0, 0], [0, 0, 0]];
+  const M = [[d.mCart, 0, 0, 0], [0, 0, 0, 0], [0, 0, d.I0, 0], [0, 0, 0, 0]];
   const rhs = Q.slice();
   for (const b of bodies({ ...state, sd }, d)) {
     if (b.m === 0) continue;
-    for (let i = 0; i < 3; i++) {
-      for (let j = 0; j < 3; j++) M[i][j] += b.m * (b.jx[i] * b.jx[j] + b.jy[i] * b.jy[j]);
-      rhs[i] -= b.m * (b.jx[i] * (b.ax + aActual) + b.jy[i] * b.ay);
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 4; j++) M[i][j] += b.m * (b.jx[i] * b.jx[j] + b.jy[i] * b.jy[j]);
+      rhs[i] -= b.m * (b.jx[i] * b.ax + b.jy[i] * b.ay);
     }
   }
   const sol = solve(M.slice(0, n).map((row) => row.slice(0, n)), rhs.slice(0, n), n);
-  return [sol[0], sol[1], n === 3 ? sol[2] : 0];
+  return [sol[0], sol[1], sol[2], n === 4 ? sol[3] : 0];
 }
 
-/** Advance one fixed step with commanded base acceleration `accelCmd`. */
+/**
+ * Advance one fixed step. `accelCmd` is the base acceleration the controller asks for; the motor
+ * pushes the cart with the force that would give it if the load were rigid, (cart + load) * a.
+ * The load is not rigid: the swinging sticks and sloshing water push back on the cart, so the
+ * cart's real acceleration differs from the command.
+ */
 export function step(state, accelCmd, config) {
   const p = config.physics;
   const d = derive(config);
   const dt = p.dt;
   const a = clamp(accelCmd, -p.maxBaseAccel, p.maxBaseAccel);
+  const motorN = (d.mCart + d.mLoad) * a;
 
-  // Base motion (semi-implicit Euler), with speed limit and end stops.
-  const vBefore = state.v;
-  state.v = clamp(vBefore + a * dt, -p.maxBaseSpeed, p.maxBaseSpeed);
-  let aActual = (state.v - vBefore) / dt; // = a unless speed-clamped
+  updateWind(state, config);
+  const windN = windForce(state.wind.speed, config);
+
+  // Slosh mass pinned against a tank wall and still being pushed into it: the wall holds it, so
+  // solve with s fixed (otherwise the sticks would feel an outward slosh that the wall then
+  // cancels, which creates energy).
+  let acc = accelerations(state, d, p, motorN, windN, false);
+  let sdd = acc[3];
+  const wall = Math.sign(state.s);
+  if (d.m1 > 1e-9 && Math.abs(state.s) >= d.sMax && wall * sdd > 0) {
+    state.sd = 0;
+    acc = accelerations(state, d, p, motorN, windN, true);
+    sdd = 0;
+  }
+  if (d.m1 <= 1e-9) sdd = 0;
+  state.baseForce = cartForceOnLoad(state, d, [acc[0], acc[1], acc[2], sdd], windN);
+
+  // Cart: speed limit and end stops.
+  state.v = clamp(state.v + acc[0] * dt, -p.maxBaseSpeed, p.maxBaseSpeed);
   state.x += state.v * dt;
   if (Math.abs(state.x) > p.trackHalfWidth) {
     state.x = clamp(state.x, -p.trackHalfWidth, p.trackHalfWidth);
     state.v = 0;
-    aActual = 0;
   }
 
-  // Wind: a horizontal force F on the tank is a generalized force F·∂x/∂q on each angle.
-  updateWind(state, config);
-  const F = windForce(state.wind.speed, config);
-
-  // Slosh mass pinned against a tank wall and still being pushed into it: the wall holds it, so
-  // solve the sticks with s fixed (otherwise the sticks would feel an outward slosh that the
-  // wall then cancels, which creates energy).
-  let acc = accelerations(state, d, p.gravity, aActual, F, false);
-  let sdd = acc[2];
-  const wall = Math.sign(state.s);
-  if (d.m1 > 1e-9 && Math.abs(state.s) >= d.sMax && wall * sdd > 0) {
-    state.sd = 0;
-    acc = accelerations(state, d, p.gravity, aActual, F, true);
-    sdd = 0;
-  }
-  if (d.m1 <= 1e-9) sdd = 0;
-
-  state.omega1 += acc[0] * dt;
-  state.omega2 += acc[1] * dt;
+  state.omega1 += acc[1] * dt;
+  state.omega2 += acc[2] * dt;
   state.theta1 += state.omega1 * dt;
   state.theta2 += state.omega2 * dt;
   state.sd += sdd * dt;

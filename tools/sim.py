@@ -40,6 +40,7 @@ def derive(cfg):
     return {
         "hl": hl, "m_liquid": m_liquid, "m0": m0, "m1": m1, "mj": mj, "ratio": ratio,
         "omega1": omega1, "I0": I0, "L0": L0, "u": u, "L1": L1, "L2": L2,
+        "m_cart": cfg["physics"]["baseMass"], "m_load": mj + m0 + m1,
         "ks": m1 * omega1 ** 2,
         "cs": 2 * t["dampingRatio"] * m1 * omega1,
         "s_max": t["sloshLimit"] * w,
@@ -122,7 +123,7 @@ def wind_force(speed, cfg, d=None):
 def create_state(cfg, wind_seed=None):
     return {"t": 0.0, "x": 0.0, "v": 0.0,
             "theta1": cfg["start"]["angle1"], "theta2": cfg["start"]["angle2"],
-            "omega1": 0.0, "omega2": 0.0, "s": 0.0, "sd": 0.0, "balancedTime": 0.0,
+            "omega1": 0.0, "omega2": 0.0, "s": 0.0, "sd": 0.0, "balancedTime": 0.0, "baseForce": 0.0,
             "wind": create_wind(cfg, cfg["wind"]["seed"] if wind_seed is None else wind_seed)}
 
 
@@ -162,30 +163,32 @@ def auto_control(s, cfg):
 
 
 def _bodies(s, d):
-    """The joint, rigid-tank and sloshing masses: (mass, jx, jy, ax, ay) over q = [th1, th2, s]."""
+    """The three loads (joint, rigid tank, sloshing water): (mass, jx, jy, ax, ay) with Jacobian
+    rows over q = [x, th1, th2, s] (x = the cart) and the J-dot*q-dot acceleration terms."""
     th1, th2, w1, w2, sl, sd = s["theta1"], s["theta2"], s["omega1"], s["omega2"], s["s"], s["sd"]
     c1, s1, c2, s2 = math.cos(th1), math.sin(th1), math.cos(th2), math.sin(th2)
     L1, L0, u = d["L1"], d["L0"], d["u"]
     return [
-        (d["mj"], [L1 * c1, 0.0, 0.0], [-L1 * s1, 0.0, 0.0],
+        (d["mj"], [1.0, L1 * c1, 0.0, 0.0], [0.0, -L1 * s1, 0.0, 0.0],
          -L1 * s1 * w1 * w1, -L1 * c1 * w1 * w1),
-        (d["m0"], [L1 * c1, L0 * c2, 0.0], [-L1 * s1, -L0 * s2, 0.0],
+        (d["m0"], [1.0, L1 * c1, L0 * c2, 0.0], [0.0, -L1 * s1, -L0 * s2, 0.0],
          -L1 * s1 * w1 * w1 - L0 * s2 * w2 * w2, -L1 * c1 * w1 * w1 - L0 * c2 * w2 * w2),
-        (d["m1"], [L1 * c1, u * c2 - sl * s2, c2], [-L1 * s1, -u * s2 - sl * c2, -s2],
+        (d["m1"], [1.0, L1 * c1, u * c2 - sl * s2, c2], [0.0, -L1 * s1, -u * s2 - sl * c2, -s2],
          -L1 * s1 * w1 * w1 - u * s2 * w2 * w2 - 2 * sd * s2 * w2 - sl * c2 * w2 * w2,
          -L1 * c1 * w1 * w1 - u * c2 * w2 * w2 - 2 * sd * c2 * w2 + sl * s2 * w2 * w2),
     ]
 
 
 def energy(s, cfg, d=None):
+    """Total mechanical energy of cart + sticks + tank + slosh (J)."""
     d = d or derive(cfg)
     g = cfg["physics"]["gravity"]
     th1, th2, w2, sl, v = s["theta1"], s["theta2"], s["omega2"], s["s"], s["v"]
-    qd = [s["omega1"], s["omega2"], s["sd"]]
-    T = 0.5 * d["I0"] * w2 * w2
+    qd = [v, s["omega1"], s["omega2"], s["sd"]]
+    T = 0.5 * d["m_cart"] * v * v + 0.5 * d["I0"] * w2 * w2
     for m, jx, jy, _, _ in _bodies(s, d):
-        vx = v + sum(jx[i] * qd[i] for i in range(3))
-        vy = sum(jy[i] * qd[i] for i in range(3))
+        vx = sum(jx[i] * qd[i] for i in range(4))
+        vy = sum(jy[i] * qd[i] for i in range(4))
         T += 0.5 * m * (vx * vx + vy * vy)
     c1, c2, s2 = math.cos(th1), math.cos(th2), math.sin(th2)
     V = (g * ((d["mj"] + d["m0"] + d["m1"]) * d["L1"] * c1 + d["m0"] * d["L0"] * c2
@@ -211,60 +214,76 @@ def _solve(A, b, n):
     return x
 
 
-def _accelerations(s, d, g, a_actual, F, pinned):
-    """[th1'', th2'', s''] for the current state; with `pinned` the slosh coordinate is held
-    fixed (sd = 0) and only th1'' and th2'' are solved."""
-    th1, th2, w1, w2, sl = s["theta1"], s["theta2"], s["omega1"], s["omega2"], s["s"]
+def _cart_force_on_load(s, d, acc, wind_n):
+    """Horizontal force (N) the cart exerts on the load, + = right. Only the three loads carry
+    momentum (sticks are massless) and the only other horizontal force on them is the wind."""
+    total = 0.0
+    for m, jx, _, ax, _ in _bodies(s, d):
+        total += m * (sum(jx[i] * acc[i] for i in range(4)) + ax)
+    return total - wind_n
+
+
+def _accelerations(s, d, p, motor_n, wind_n, pinned):
+    """[x'', th1'', th2'', s''] given the motor force on the cart and the wind force on the tank;
+    with `pinned` the slosh coordinate is held fixed (sd = 0) and the other three are solved."""
+    g = p["gravity"]
+    th1, th2, w1, w2, sl, v = s["theta1"], s["theta2"], s["omega1"], s["omega2"], s["s"], s["v"]
     sd = 0.0 if pinned else s["sd"]
     c1, s1, c2, s2 = math.cos(th1), math.sin(th1), math.cos(th2), math.sin(th2)
-    n = 2 if pinned or d["m1"] <= 1e-9 else 3
+    n = 3 if pinned or d["m1"] <= 1e-9 else 4
 
-    Q = [g * (d["mj"] + d["m0"] + d["m1"]) * d["L1"] * s1 - d["c1"] * w1 + d["c2"] * (w2 - w1) + F * d["L1"] * c1,
-         g * (d["m0"] * d["L0"] * s2 + d["m1"] * (d["u"] * s2 + sl * c2)) - d["c2"] * (w2 - w1) + F * d["r_wind"] * c2,
+    Q = [motor_n + wind_n - p["baseFriction"] * v,
+         g * (d["mj"] + d["m0"] + d["m1"]) * d["L1"] * s1 - d["c1"] * w1 + d["c2"] * (w2 - w1) + wind_n * d["L1"] * c1,
+         g * (d["m0"] * d["L0"] * s2 + d["m1"] * (d["u"] * s2 + sl * c2)) - d["c2"] * (w2 - w1) + wind_n * d["r_wind"] * c2,
          g * d["m1"] * s2 - d["ks"] * sl - d["cs"] * sd]
-    M = [[0.0, 0.0, 0.0], [0.0, d["I0"], 0.0], [0.0, 0.0, 0.0]]
+    M = [[d["m_cart"], 0.0, 0.0, 0.0], [0.0] * 4, [0.0, 0.0, d["I0"], 0.0], [0.0] * 4]
     rhs = list(Q)
     for m, jx, jy, ax, ay in _bodies({**s, "sd": sd}, d):
         if m == 0:
             continue
-        for i in range(3):
-            for j in range(3):
+        for i in range(4):
+            for j in range(4):
                 M[i][j] += m * (jx[i] * jx[j] + jy[i] * jy[j])
-            rhs[i] -= m * (jx[i] * (ax + a_actual) + jy[i] * ay)
+            rhs[i] -= m * (jx[i] * ax + jy[i] * ay)
     sol = _solve([row[:n] for row in M[:n]], rhs[:n], n)
-    return [sol[0], sol[1], sol[2] if n == 3 else 0.0]
+    return [sol[0], sol[1], sol[2], sol[3] if n == 4 else 0.0]
 
 
 def step(s, accel_cmd, cfg, d=None):
+    """Advance one fixed step. The motor pushes the cart with (cart + load) * commanded
+    acceleration; the load (swinging sticks, sloshing water) pushes back, so the cart's real
+    acceleration differs from the command."""
     d = d or derive(cfg)
     p = cfg["physics"]
     dt = p["dt"]
     a = clamp(accel_cmd, -p["maxBaseAccel"], p["maxBaseAccel"])
+    motor_n = (d["m_cart"] + d["m_load"]) * a
 
-    v_before = s["v"]
-    s["v"] = clamp(v_before + a * dt, -p["maxBaseSpeed"], p["maxBaseSpeed"])
-    a_actual = (s["v"] - v_before) / dt
+    update_wind(s, cfg)
+    wind_n = wind_force(s["wind"]["speed"], cfg, d)
+
+    # Slosh mass pinned against a tank wall and still being pushed into it: the wall holds it, so
+    # solve with s fixed (otherwise the sticks feel an outward slosh the wall then cancels, which
+    # creates energy).
+    acc = _accelerations(s, d, p, motor_n, wind_n, False)
+    sdd = acc[3]
+    if d["m1"] > 1e-9 and abs(s["s"]) >= d["s_max"] and math.copysign(1.0, s["s"]) * sdd > 0:
+        s["sd"] = 0.0
+        acc = _accelerations(s, d, p, motor_n, wind_n, True)
+        sdd = 0.0
+    if d["m1"] <= 1e-9:
+        sdd = 0.0
+    s["baseForce"] = _cart_force_on_load(s, d, [acc[0], acc[1], acc[2], sdd], wind_n)
+
+    # Cart: speed limit and end stops.
+    s["v"] = clamp(s["v"] + acc[0] * dt, -p["maxBaseSpeed"], p["maxBaseSpeed"])
     s["x"] += s["v"] * dt
     if abs(s["x"]) > p["trackHalfWidth"]:
         s["x"] = clamp(s["x"], -p["trackHalfWidth"], p["trackHalfWidth"])
         s["v"] = 0.0
-        a_actual = 0.0
 
-    update_wind(s, cfg)
-    F = wind_force(s["wind"]["speed"], cfg, d)
-
-    # Slosh mass pinned against a tank wall and still being pushed into it: the wall holds it, so
-    # solve the sticks with s fixed (otherwise the sticks feel an outward slosh the wall then
-    # cancels, which creates energy).
-    acc = _accelerations(s, d, p["gravity"], a_actual, F, False)
-    sdd = acc[2]
-    if d["m1"] > 1e-9 and abs(s["s"]) >= d["s_max"] and math.copysign(1.0, s["s"]) * sdd > 0:
-        s["sd"] = 0.0
-        acc = _accelerations(s, d, p["gravity"], a_actual, F, True)
-        sdd = 0.0
-
-    s["omega1"] += acc[0] * dt
-    s["omega2"] += acc[1] * dt
+    s["omega1"] += acc[1] * dt
+    s["omega2"] += acc[2] * dt
     s["theta1"] += s["omega1"] * dt
     s["theta2"] += s["omega2"] * dt
     s["sd"] += sdd * dt

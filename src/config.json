@@ -4,6 +4,8 @@
     "lowerLength": 0.7,
     "upperLength": 0.7,
     "jointMass": 3,
+    "baseMass": 5,
+    "baseFriction": 1.5,
     "angularDamping": 0.05,
     "maxBaseAccel": 14,
     "maxBaseSpeed": 4,
@@ -39,14 +41,14 @@
     "angle2": 0.03
   },
   "controller": {
-    "kX": -2.887,
-    "kV": -12.949,
-    "kTheta1": 635.189,
-    "kTheta2": -896.386,
-    "kOmega1": 18.584,
-    "kOmega2": -124.016,
-    "kS": -553.835,
-    "kSd": -76.033
+    "kX": -2.651,
+    "kV": -11.714,
+    "kTheta1": 412.789,
+    "kTheta2": -647.666,
+    "kOmega1": 5.115,
+    "kOmega2": -92.53,
+    "kS": -408.05,
+    "kSd": -55.356
   },
   "disturbance": {
     "pushOmega": 0.4
@@ -58,7 +60,8 @@
     "chartRangeDeg": 10,
     "windArrowPxPerN": 6,
     "windArrowMaxPx": 130,
-    "waveMaxFraction": 0.85
+    "waveMaxFraction": 0.85,
+    "motionMinSpeed": 0.05
   },
   "swingUp": {
     "decisionSeconds": 0.1,

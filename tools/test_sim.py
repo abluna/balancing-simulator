@@ -78,7 +78,7 @@ class SimTests(unittest.TestCase):
 
     def test_energy_drift_shrinks_with_time_step(self):
         def trial(div):
-            cfg = with_cfg(physics={"angularDamping": 0, "dt": CFG["physics"]["dt"] / div},
+            cfg = with_cfg(physics={"angularDamping": 0, "baseFriction": 0, "dt": CFG["physics"]["dt"] / div},
                            tank={"dampingRatio": 0, "sloshLimit": 10},
                            start={"angle1": 0.1, "angle2": -0.05})
             d = derive(cfg)
@@ -110,12 +110,10 @@ class SimTests(unittest.TestCase):
         s = create_state(cfg)
         for _ in range(round(0.6 / cfg["physics"]["dt"])):
             step(s, math.sin(6 * s["t"]) * 3, cfg, d)
-        want = {"x": 0.3368629991668099, "v": 0.9510955656727061, "theta1": -0.6488473904527757,
-                "theta2": 0.12191095973465657, "omega1": -3.2128385986437964,
-                "omega2": 0.9924956741786891, "s": 0.015038529288417963,
-                "sd": 0.053509007746814476}
+        want = {"x": 0.9975750276954436, "v": 1.881963780325814, "theta1": -1.6255455938908718, "theta2": -0.3345941277462424, "omega1": -4.953912014833696, "omega2": -2.546734197308768, "s": -0.01386400388864431, "sd": -0.10607725194346097}
         for k, v in want.items():
             self.assertAlmostEqual(s[k], v, places=9, msg=k)
+        self.assertAlmostEqual(s["baseForce"], 26.368254450238304, places=9)
 
 
 class WallContactTests(unittest.TestCase):
@@ -130,9 +128,7 @@ class WallContactTests(unittest.TestCase):
             if abs(s["s"]) >= d["s_max"] and s["sd"] == 0:
                 pinned += 1
         self.assertGreater(pinned, 0)
-        want = {"x": -4.477465277777794, "v": -1.2000000000000068, "theta1": 3.612049740273486,
-                "theta2": 1.3745655016803073, "omega1": 8.32315368393419, "omega2": 1.0213600348738385,
-                "s": 0.007921548691047123, "sd": 1.5289317392485287}
+        want = {"x": -2.376179311190255, "v": 2.7005480785757383, "theta1": 22.330337590368643, "theta2": 22.541336783894327, "omega1": 15.148799296213326, "omega2": 13.110186722896252, "s": -0.15, "sd": 0}
         for k, v in want.items():
             self.assertAlmostEqual(s[k], v, places=9, msg=k)
         wild = create_state(CFG)
@@ -142,6 +138,28 @@ class WallContactTests(unittest.TestCase):
             self.assertTrue(math.isfinite(wild[k]), k)
         self.assertLess(abs(wild["omega1"]), 100)
         self.assertLess(abs(wild["omega2"]), 100)
+
+
+class CartTests(unittest.TestCase):
+    def test_load_pushes_the_free_cart_and_momentum_is_conserved(self):
+        cfg = with_cfg(physics={"baseFriction": 0, "maxBaseSpeed": 1e6, "trackHalfWidth": 1e6,
+                                "dt": CFG["physics"]["dt"] / 16},
+                       tank={"sloshLimit": 10}, start={"angle1": 0.3, "angle2": -0.2})
+        d, s = derive(cfg), create_state(cfg)
+
+        def load_momentum(st):
+            c1, c2, s2 = math.cos(st["theta1"]), math.cos(st["theta2"]), math.sin(st["theta2"])
+            vj = st["v"] + d["L1"] * c1 * st["omega1"]
+            vr = vj + d["L0"] * c2 * st["omega2"]
+            vs = vj + (d["u"] * c2 - st["s"] * s2) * st["omega2"] + c2 * st["sd"]
+            return d["mj"] * vj + d["m0"] * vr + d["m1"] * vs
+
+        widest = 0.0
+        for _ in range(round(1.5 / cfg["physics"]["dt"])):
+            step(s, 0.0, cfg, d)                      # motor off: only the load pushes the cart
+            widest = max(widest, abs(s["x"]))
+            self.assertLess(abs(d["m_cart"] * s["v"] + load_momentum(s)), 0.5)
+        self.assertGreater(widest, 0.05)
 
 
 def windy(**wind):
@@ -241,12 +259,11 @@ class WindTests(unittest.TestCase):
             step(s, auto_control(s, cfg), cfg, d)
             if i in at:
                 self.assertAlmostEqual(s["wind"]["speed"], marks[at[i]], places=9, msg=f"speed@{at[i]}")
-        want = {"x": -0.12216002172798535, "theta1": -0.0004687625157564268,
-                "theta2": -0.0020541441320473678, "omega1": -0.0752801854410104,
-                "omega2": -0.060512089351034276, "s": -0.0024981210906594798}
+        want = {"x": -0.08862567933845733, "theta1": -0.004211639852633082, "theta2": -0.005481315718253995, "omega1": -0.06163799781213374, "omega2": -0.04943247698087844, "s": -0.002471071991003377}
         self.assertTrue(stayed_upright(s))
         for k, v in want.items():
             self.assertAlmostEqual(s[k], v, places=9, msg=k)
+        self.assertAlmostEqual(s["baseForce"], -0.48480624578401543, places=9)
 
 
 if __name__ == "__main__":

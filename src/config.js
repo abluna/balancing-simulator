@@ -3,7 +3,10 @@
 //   physics.lowerLength   base pivot to the joint (massless stick)
 //   physics.upperLength   joint to the bottom of the tank (massless stick)
 //   physics.jointMass     point mass at the joint, kg
-//   physics.maxBaseAccel  the only "lever": base acceleration limit, m/s^2
+//   physics.baseMass      the cart the sticks stand on, kg; it is pushed back by the load
+//   physics.baseFriction  rolling friction on the cart, N per m/s
+//   physics.maxBaseAccel  the only "lever": commanded base acceleration limit, m/s^2 (the motor
+//                         pushes with (cart + load mass) * command; the load pushes back)
 //   physics.uprightAngle  both sticks within this (rad) of vertical = upright; auto-balance only acts here
 //   physics.dt            fixed physics step
 //   tank.width/height     tank outer size; depth is the (z) thickness for liquid mass
@@ -18,6 +21,7 @@
 //     durMin/Max          gust length range, s (smooth bell-shaped rise and fall)
 //     gapMin/Max          calm time between gusts, s
 //   ui.chartRangeDeg      angle chart shows ±this many degrees
+//   ui.motionMinSpeed     base speed (m/s) above which the direction badge shows an arrow
 //   ui.windArrowPxPerN    wind force arrow length, pixels per newton (capped at ui.windArrowMaxPx)
 //   ui.waveMaxFraction    liquid wave amplitude cap, as a fraction of the free depth above/below the surface
 //   start.angle1/angle2   initial lower / upper stick angles, rad

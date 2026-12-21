@@ -70,10 +70,13 @@ test('auto controller recovers from a push', () => {
   assert.ok(isUpright(s, config));
 });
 
-test('base acceleration is clamped and base stops at the track ends', () => {
+test('the command is clamped (a huge command = the limit) and the base stops at the track ends', () => {
+  const huge = createState(config), limit = createState(config);
+  step(huge, 1e6, config);
+  step(limit, config.physics.maxBaseAccel, config);
+  assert.equal(huge.v, limit.v);
+  assert.ok(huge.v > 0);
   const s = createState(config);
-  step(s, 1e6, config);
-  assert.ok(s.v <= config.physics.maxBaseAccel * config.physics.dt + 1e-9);
   run(s, 10, () => config.physics.maxBaseAccel);
   assert.ok(Math.abs(s.x) <= config.physics.trackHalfWidth + 1e-9);
 });
@@ -109,7 +112,7 @@ test('energy is conserved (drift shrinks with the time step => equations are con
   // equations of motion would instead leave a drift that does not shrink as dt does.
   const trial = (div) => {
     const cfg = withCfg({
-      physics: { angularDamping: 0, dt: config.physics.dt / div },
+      physics: { angularDamping: 0, baseFriction: 0, dt: config.physics.dt / div },
       tank: { dampingRatio: 0, sloshLimit: 10 }, // no wall hits
       start: { angle1: 0.1, angle2: -0.05 },
     });
@@ -155,10 +158,9 @@ test('golden scenario matches the Python port', () => {
   const cfg = withCfg({ start: { angle1: 0.02, angle2: 0.01 } });
   const s = createState(cfg);
   for (let i = 0; i < Math.round(0.6 / cfg.physics.dt); i++) step(s, Math.sin(6 * s.t) * 3, cfg);
-  const want = { x: 0.3368629991668099, v: 0.9510955656727061, theta1: -0.6488473904527757,
-                 theta2: 0.12191095973465657, omega1: -3.2128385986437964, omega2: 0.9924956741786891,
-                 s: 0.015038529288417963, sd: 0.053509007746814476 };
+  const want = { x: 0.9975750276954436, v: 1.881963780325814, theta1: -1.6255455938908718, theta2: -0.3345941277462424, omega1: -4.953912014833696, omega2: -2.546734197308768, s: -0.01386400388864431, sd: -0.10607725194346097 };
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
+  assert.ok(Math.abs(s.baseForce - 26.368254450238304) < 1e-9, `baseForce ${s.baseForce}`);
 });
 
 // Violent shaking pins the sloshing water against the tank wall. The wall must hold it without
@@ -172,9 +174,7 @@ test('shaking the base hard keeps the state finite and matches the Python port (
     if (Math.abs(s.s) >= d.sMax && s.sd === 0) pinned++;
   }
   assert.ok(pinned > 0, 'scenario should pin the slosh mass against the wall');
-  const want = { x: -4.477465277777794, v: -1.2000000000000068, theta1: 3.612049740273486,
-                 theta2: 1.3745655016803073, omega1: 8.32315368393419, omega2: 1.0213600348738385,
-                 s: 0.007921548691047123, sd: 1.5289317392485287 };
+  const want = { x: -2.376179311190255, v: 2.7005480785757383, theta1: 22.330337590368643, theta2: 22.541336783894327, omega1: 15.148799296213326, omega2: 13.110186722896252, s: -0.15, sd: 0 };
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
   const wild = createState(config);
   for (let i = 0; i < Math.round(60 / config.physics.dt); i++) {
@@ -182,6 +182,59 @@ test('shaking the base hard keeps the state finite and matches the Python port (
   }
   for (const k of ['theta1', 'theta2', 'omega1', 'omega2', 's', 'sd']) assert.ok(Number.isFinite(wild[k]), k);
   assert.ok(Math.abs(wild.omega1) < 100 && Math.abs(wild.omega2) < 100);
+});
+
+// Force the base must supply. Independent check: total horizontal momentum of the three masses
+// changes by (base force + wind force) per unit time, measured from the positions themselves.
+const momentumX = (s, cfg) => {
+  const d = derive(cfg);
+  const { L1, L0, u, mj, m0, m1 } = d;
+  const [s1, c1, s2, c2] = [Math.sin(s.theta1), Math.cos(s.theta1), Math.sin(s.theta2), Math.cos(s.theta2)];
+  const vJoint = s.v + L1 * c1 * s.omega1;
+  const vRigid = vJoint + L0 * c2 * s.omega2;
+  const vSlosh = vJoint + (u * c2 - s.s * s2) * s.omega2 + c2 * s.sd;
+  return mj * vJoint + m0 * vRigid + m1 * vSlosh;
+};
+
+test('base force equals the rate of change of the load\'s horizontal momentum (minus wind)', () => {
+  for (const [accel, wind] of [[8, false], [-12, false], [5, true]]) {
+    // A fine time step: the check is a finite difference, and the integrator is first order.
+    const cfg = withCfg({ physics: { dt: config.physics.dt / 128 }, wind: { enabled: wind, gapMin: 1000, gapMax: 1001 } });
+    const s = createState(cfg);
+    s.theta1 = 0.3; s.theta2 = -0.2; s.omega1 = 1.1; s.omega2 = -0.7; s.s = 0.02; s.sd = 0.1;
+    if (wind) triggerGust(s, cfg, 1);
+    run(s, 0.4, () => 0, cfg);
+    const before = momentumX(s, cfg), t0 = s.t;
+    step(s, accel, cfg);
+    const rate = (momentumX(s, cfg) - before) / cfg.physics.dt;
+    const expected = s.baseForce + windForce(s.wind.speed, cfg);
+    assert.ok(Math.abs(rate - expected) < 0.02 * Math.max(1, Math.abs(expected)),
+      `accel ${accel}, wind ${wind}: dP/dt ${rate} vs F ${expected} (t=${t0})`);
+    assert.ok(Math.abs(s.baseForce) > 1, 'scenario should need a real force');
+  }
+});
+
+test('the load pushes the cart: a free cart recoils as the sticks swing, and momentum is conserved', () => {
+  const cfg = withCfg({ physics: { baseFriction: 0, dt: config.physics.dt / 16, maxBaseSpeed: 1e6, trackHalfWidth: 1e6 },
+    tank: { sloshLimit: 10 },                  // no speed limit, end stops or slosh-wall hits
+    start: { angle1: 0.3, angle2: -0.2 } });
+  const d = derive(cfg);
+  const s = createState(cfg);
+  let widest = 0;
+  for (let i = 0; i < Math.round(1.5 / cfg.physics.dt); i++) {
+    step(s, 0, cfg);                                        // motor off: nothing pushes the cart but the load
+    widest = Math.max(widest, Math.abs(s.x));
+    const total = d.mCart * s.v + momentumX(s, cfg);        // cart + load, no outside horizontal force
+    assert.ok(Math.abs(total) < 0.5, `momentum ${total} at t=${s.t}`);
+  }
+  assert.ok(widest > 0.05, `the cart should be pushed around by the swinging load, moved ${widest} m`);
+});
+
+test('a still, upright load needs no base force beyond the wind', () => {
+  const cfg = withCfg({ start: { angle1: 0, angle2: 0 } });
+  const s = createState(cfg);
+  step(s, 0, cfg);
+  assert.ok(Math.abs(s.baseForce) < 1e-6);
 });
 
 // ---- Wind -------------------------------------------------------------------------------
@@ -281,10 +334,10 @@ test('golden wind scenario matches the Python port', () => {
     step(s, autoControl(s, cfg), cfg);
     if (at[i] !== undefined) assert.ok(Math.abs(s.wind.speed - marks[at[i]]) < 1e-9, `speed@${at[i]}: ${s.wind.speed}`);
   }
-  const want = { x: -0.12216002172798535, theta1: -0.0004687625157564268, theta2: -0.0020541441320473678,
-                 omega1: -0.0752801854410104, omega2: -0.060512089351034276, s: -0.0024981210906594798 };
+  const want = { x: -0.08862567933845733, theta1: -0.004211639852633082, theta2: -0.005481315718253995, omega1: -0.06163799781213374, omega2: -0.04943247698087844, s: -0.002471071991003377 };
   assert.ok(stayedUpright(s));
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
+  assert.ok(Math.abs(s.baseForce - -0.48480624578401543) < 1e-9, `baseForce ${s.baseForce}`);
 });
 
 // ---- Straighten up: swing-up planner (base acceleration only) --------------------------------

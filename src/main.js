@@ -206,6 +206,33 @@ function drawWindOverlay(ctx, cx, cy, ppm) {
   }
 }
 
+/** Badge at the top left: which way the base is moving, and how fast. */
+function drawMotionBadge(ctx) {
+  const v = state.v, moving = Math.abs(v) > config.ui.motionMinSpeed;
+  const text = moving ? `${Math.abs(v).toFixed(1)} m/s` : 'Base still';
+  ctx.save();
+  ctx.font = '600 14px ui-sans-serif, system-ui, sans-serif';
+  const w = ctx.measureText(text).width + (moving ? 62 : 44), x = 16, y = 16, h = 30;
+  ctx.fillStyle = 'rgba(124,156,255,0.14)'; ctx.strokeStyle = 'rgba(124,156,255,0.5)'; ctx.lineWidth = 1.5;
+  roundRect(ctx, x, y, w, h, 15); ctx.fill(); ctx.stroke();
+  const cy = y + h / 2;
+  ctx.fillStyle = moving ? COLORS.accent : COLORS.muted;
+  if (moving) {
+    const dir = Math.sign(v), cx = x + 22;                    // chevron pointing the way it moves
+    ctx.beginPath();
+    ctx.moveTo(cx + dir * 8, cy); ctx.lineTo(cx - dir * 5, cy - 8); ctx.lineTo(cx - dir * 5, cy + 8);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cx + dir * 17, cy); ctx.lineTo(cx + dir * 4, cy - 8); ctx.lineTo(cx + dir * 4, cy + 8);
+    ctx.closePath(); ctx.fill();
+  } else {
+    ctx.beginPath(); ctx.arc(x + 20, cy, 4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#e4e9ff'; ctx.textAlign = 'left';
+  ctx.fillText(text, x + (moving ? 46 : 32), cy + 5);
+  ctx.restore();
+}
+
 function drawView() {
   const ctx = vctx;
   const ppm = config.ui.pixelsPerMeter;
@@ -314,6 +341,7 @@ function drawView() {
   drawTank(ctx, tipX, tipY, ppm);
   const tc = weightPosition(state, config);
   drawWindOverlay(ctx, sx(tc.x), sy(tc.y), ppm);
+  drawMotionBadge(ctx);
 
   // hint while the sticks are down or swinging
   if (!isUpright(state, config) && !lift) {
@@ -454,6 +482,8 @@ function updateReadout() {
   $('rt').textContent = state.balancedTime.toFixed(1);
   $('ra').textContent = lastAccel.toFixed(1);
   $('rws').textContent = (state.s * 100).toFixed(1);
+  $('rbf').textContent = state.baseForce.toFixed(0);                      // + = base pushes the load right
+  $('rwf').textContent = windForce(state.wind.speed, config).toFixed(1);
   const wv = state.wind.speed, wEl = $('rwind');
   wEl.classList.toggle('off', !state.wind.enabled);
   wEl.textContent = !state.wind.enabled ? 'Wind off'
