@@ -201,6 +201,16 @@ test('turning wind off cancels a gust in progress', () => {
   assert.equal(s.wind.gust, null);
 });
 
+test('a fall ends the gust so the wind stops showing', () => {
+  const cfg = windy({ gapMin: 1000, gapMax: 1001 });
+  const s = createState(cfg);
+  triggerGust(s, cfg, 1);
+  run(s, 5, () => 0, cfg);   // uncontrolled: falls while the gust is still blowing or just after
+  assert.equal(s.fallen, true);
+  assert.equal(s.wind.speed, 0);
+  assert.equal(s.wind.gust, null);
+});
+
 test('auto controller survives a minute of gusts across several seeds', () => {
   for (const seed of [1, 2, 3, 4, 5]) {
     const cfg = windy({ seed });

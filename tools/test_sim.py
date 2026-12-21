@@ -156,6 +156,16 @@ class WindTests(unittest.TestCase):
         self.assertEqual(s["wind"]["speed"], 0)
         self.assertIsNone(s["wind"]["gust"])
 
+    def test_fall_ends_the_gust(self):
+        cfg = windy(gapMin=1000, gapMax=1001)
+        s, d = create_state(cfg), derive(cfg)
+        trigger_gust(s, cfg, 1)
+        for _ in range(round(5 / cfg["physics"]["dt"])):
+            step(s, 0.0, cfg, d)
+        self.assertTrue(s["fallen"])
+        self.assertEqual(s["wind"]["speed"], 0)
+        self.assertIsNone(s["wind"]["gust"])
+
     def test_auto_controller_survives_gusts(self):
         for seed in (1, 2, 3, 4, 5):
             s, _ = simulate(windy(seed=seed), 60)

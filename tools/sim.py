@@ -196,6 +196,8 @@ def step(s, accel_cmd, cfg, d=None):
     s["t"] += dt
     if abs(s["theta"]) > p["fallAngle"]:
         s["fallen"] = True
+        # The sim is frozen from here on: end the gust so the UI doesn't keep showing wind.
+        s["wind"]["gust"], s["wind"]["speed"] = None, 0.0
     return s
 
 

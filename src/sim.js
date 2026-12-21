@@ -205,7 +205,11 @@ export function step(state, accelCmd, config) {
 
   state.t += dt;
   state.balancedTime = state.t;
-  if (Math.abs(state.theta) > p.fallAngle) state.fallen = true;
+  if (Math.abs(state.theta) > p.fallAngle) {
+    state.fallen = true;
+    // The sim is frozen from here on: end the gust so the UI doesn't keep showing wind.
+    state.wind.gust = null; state.wind.speed = 0;
+  }
   return state;
 }
 
