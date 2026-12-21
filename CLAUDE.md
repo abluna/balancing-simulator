@@ -6,7 +6,7 @@ An inverted-pendulum simulator: a stick carrying a rectangular tank of water, ba
 Physics: Lagrangian model of stick + tank (rigid mass) + first-mode sloshing mass on a spring/damper (Abramson/Housner equivalent mechanical model). Wind: seeded random gusts (smooth sin² envelope, random direction/peak/length) apply a drag force ½ρ·Cd·A·v|v| at the tank center; the PRNG (mulberry32) and schedule are identical in JS and Python so both suites check a golden wind scenario. Tank/liquid constants are derived in `derive()` from `tank.*` in `config.json`; `energy()` exists for conservation tests.
 
 ## Tech stack
-Plain JavaScript (ES modules) + HTML canvas for the interactive sim; stdlib-only Python in `tools/` for offline tuning. No dependencies. Node's built-in test runner / unittest.
+Plain JavaScript (ES modules) + HTML canvas for the interactive sim; stdlib-only Python in `tools/` for offline tuning. No dependencies. Needs JSON import attributes: Node >= 20.10 for tests, and a recent browser (Chrome 123+, Safari 17.2+, Firefox 138+). Node's built-in test runner / unittest.
 
 Layout: `src/config.json` (tunables, shared by JS and Python; `config.js` re-exports it), `src/sim.js` (pure physics), `src/main.js` (UI/input), `index.html`, `test/`, `tools/` (`sim.py` port of sim.js, `tune.py` gain search, `test_sim.py`). Keep `tools/sim.py` in step with `src/sim.js` (both suites check the same golden scenario).
 
