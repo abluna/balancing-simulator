@@ -1,0 +1,10 @@
+{
+  "name": "balancing-simulator",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.10" },
+  "scripts": {
+    "start": "python3 -m http.server 8000 --bind 127.0.0.1",
+    "test": "node --test"
+  }
+}
