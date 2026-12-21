@@ -50,6 +50,7 @@ function toggleAuto() { auto = !auto; }
 function doPush() { push(state, (Math.random() < 0.5 ? -1 : 1) * config.disturbance.pushOmega); }
 function toggleWind() { setWindEnabled(state, config, !state.wind.enabled); }
 function doGust() {
+  if (state.fallen) return;   // the sim is frozen; a gust would just sit there until Reset
   if (!state.wind.enabled) setWindEnabled(state, config, true);
   if (state.wind.gust) return;   // let a gust in progress finish; cutting it off would jerk the wind
   triggerGust(state, config);
@@ -360,7 +361,7 @@ function drawChart() {
   const range = config.ui.chartRangeDeg; // values beyond are clamped
   const yOf = (d) => mid - (clamp(d, -range, range) / range) * (mid - pad);
 
-  // gridlines at ±45°, 0
+  // gridlines at ±30°, 0
   ctx.font = '10.5px ui-sans-serif, system-ui, sans-serif'; ctx.textAlign = 'left';
   for (const d of [30, 0, -30]) {
     ctx.strokeStyle = d === 0 ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.06)';
