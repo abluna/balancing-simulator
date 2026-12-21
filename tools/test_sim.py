@@ -5,6 +5,7 @@ import unittest
 from sim import (auto_control, create_state, derive, energy, is_upright, joint_position, load_config,
                  set_wind_enabled, simulate, step, trigger_gust, weight_position, wind_force,
                  wrap_angle)
+from tune import STATE, linearise
 
 def stayed_upright(s):
     """True if the sticks never left the upright window (balancedTime is the current streak)."""
@@ -128,7 +129,7 @@ class WallContactTests(unittest.TestCase):
             if abs(s["s"]) >= d["s_max"] and s["sd"] == 0:
                 pinned += 1
         self.assertGreater(pinned, 0)
-        want = {"x": -1.2044817351185895, "v": -0.8691357286224737, "theta1": 23.681764370510344, "theta2": 23.15729220688639, "omega1": 11.563205577022352, "omega2": -1.6793470790637997, "s": -0.14809003200753718, "sd": 0.18712806276068183}
+        want = {"x": -1.832900459454626, "v": 2.904873523962811, "theta1": 0.5371155348939682, "theta2": 8.296007289752211, "omega1": -1.322220533130885, "omega2": 8.193777417322384, "s": 0.15, "sd": 0}
         for k, v in want.items():
             self.assertAlmostEqual(s[k], v, places=9, msg=k)
         wild = create_state(CFG)
@@ -160,6 +161,22 @@ class CartTests(unittest.TestCase):
             widest = max(widest, abs(s["x"]))
             self.assertLess(abs(d["m_cart"] * s["v"] + load_momentum(s)), 0.5)
         self.assertGreater(widest, 0.05)
+
+
+class GainTests(unittest.TestCase):
+    def test_committed_gains_stabilise_the_linearised_model(self):
+        """Fails if a physics change leaves the gains in config.json unstable (re-run tune.py)."""
+        cfg = with_cfg()
+        A, B = linearise(cfg)
+        k = cfg["controller"]
+        gain = {"x": k["kX"], "v": k["kV"], "theta1": k["kTheta1"], "theta2": k["kTheta2"],
+                "omega1": k["kOmega1"], "omega2": k["kOmega2"], "s": k["kS"], "sd": k["kSd"]}
+        n = len(STATE)
+        # closed loop x' = (A + B k) x, with u = sum(k_i x_i)
+        M = [[A[i][j] + B[i][0] * gain[STATE[j]] for j in range(n)] for i in range(n)]
+        for _ in range(13):                    # M^(2^13): decays to ~0 only if every eigenvalue is inside the unit circle
+            M = [[sum(M[i][k2] * M[k2][j] for k2 in range(n)) for j in range(n)] for i in range(n)]
+        self.assertLess(max(abs(x) for row in M for x in row), 1e-2)
 
 
 def windy(**wind):

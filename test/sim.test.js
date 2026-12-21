@@ -174,7 +174,7 @@ test('shaking the base hard keeps the state finite and matches the Python port (
     if (Math.abs(s.s) >= d.sMax && s.sd === 0) pinned++;
   }
   assert.ok(pinned > 0, 'scenario should pin the slosh mass against the wall');
-  const want = { x: -1.2044817351185895, v: -0.8691357286224737, theta1: 23.681764370510344, theta2: 23.15729220688639, omega1: 11.563205577022352, omega2: -1.6793470790637997, s: -0.14809003200753718, sd: 0.18712806276068183 };
+  const want = { x: -1.832900459454626, v: 2.904873523962811, theta1: 0.5371155348939682, theta2: 8.296007289752211, omega1: -1.322220533130885, omega2: 8.193777417322384, s: 0.15, sd: 0 };
   for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(s[k] - v) < 1e-9, `${k}: ${s[k]} vs ${v}`);
   const wild = createState(config);
   for (let i = 0; i < Math.round(60 / config.physics.dt); i++) {
@@ -228,6 +228,40 @@ test('the load pushes the cart: a free cart recoils as the sticks swing, and mom
     assert.ok(Math.abs(total) < 0.5, `momentum ${total} at t=${s.t}`);
   }
   assert.ok(widest > 0.05, `the cart should be pushed around by the swinging load, moved ${widest} m`);
+});
+
+test('a cart held at its speed limit gives the load its real (capped) acceleration', () => {
+  // The motor keeps pushing, but the cart cannot go faster: the sticks and water must feel the
+  // cart's actual motion, and the reported base force must match the load's momentum change.
+  const cfg = withCfg({ physics: { maxBaseSpeed: 0.5, dt: config.physics.dt / 128 }, start: { angle1: 0.05, angle2: 0.03 } });
+  const s = createState(cfg);
+  run(s, 0.6, () => cfg.physics.maxBaseAccel, cfg);          // reach the cap
+  assert.equal(s.v, 0.5);
+  const before = momentumX(s, cfg);
+  step(s, cfg.physics.maxBaseAccel, cfg);
+  assert.equal(s.v, 0.5, 'still at the cap');
+  const rate = (momentumX(s, cfg) - before) / cfg.physics.dt;
+  assert.ok(Math.abs(rate - s.baseForce) < 0.02 * Math.max(1, Math.abs(s.baseForce)) + 0.05,
+    `dP/dt ${rate} vs base force ${s.baseForce}`);
+});
+
+test('an end stop at speed jolts the load, and the cart stays on the track', () => {
+  const cfg = withCfg({ physics: { trackHalfWidth: 0.3 } });
+  const s = createState(cfg);
+  let peak = 0;
+  for (let i = 0; i < Math.round(3 / cfg.physics.dt); i++) {
+    step(s, cfg.physics.maxBaseAccel, cfg);
+    peak = Math.max(peak, Math.abs(s.baseForce));
+    assert.ok(Math.abs(s.x) <= cfg.physics.trackHalfWidth + 1e-9);
+  }
+  assert.equal(s.v, 0);
+  assert.ok(peak > 200, `hitting the stop at speed should show a large force, got ${peak} N`);
+});
+
+test('the balance gains also hold at the swing-up planner\'s coarser rollout step', () => {
+  const cfg = withCfg({ physics: { dt: config.swingUp.dtRoll } });
+  const s = run(createState(cfg), 10, (st) => autoControl(st, cfg), cfg);
+  assert.ok(stayedUpright(s) && Math.abs(s.theta1) < 0.01, `theta1 ${s.theta1}, balanced ${s.balancedTime} s`);
 });
 
 test('a still, upright load needs no base force beyond the wind', () => {
@@ -345,22 +379,23 @@ const lift = (cfg, start, maxSeconds = 40) => {
   const s = createState(cfg);
   [s.theta1, s.theta2] = start;
   const planner = createSwingUp(cfg);
-  let widest = 0, reached = null;
+  let widest = 0, reached = null, maxX = 0;
   for (let i = 0; i < Math.round(maxSeconds / cfg.physics.dt); i++) {
     const { accel, done } = planner.command(s);
     widest = Math.max(widest, Math.abs(accel));
     if (done) { reached = s.t; break; }
     step(s, accel, cfg);
+    maxX = Math.max(maxX, Math.abs(s.x));
   }
-  return { s, reached, widest };
+  return { s, reached, widest, maxX };
 };
 
 test('straighten up swings hanging sticks upright by moving the base, then auto-balance holds', () => {
   for (const start of [[Math.PI + 0.1, Math.PI - 0.05], [2.8, 3.4]]) {
-    const { s, reached, widest } = lift(config, start);
+    const { s, reached, widest, maxX } = lift(config, start);
     assert.ok(reached !== null, `start ${start}: not upright after 40 s (angles ${s.theta1}, ${s.theta2})`);
     assert.ok(widest <= config.physics.maxBaseAccel + 1e-9);
-    assert.ok(Math.abs(s.x) <= config.physics.trackHalfWidth);
+    assert.ok(maxX < config.physics.trackHalfWidth - 1e-6, `the lift ran the base into an end stop (max |x| ${maxX})`);
     run(s, 8, (st) => autoControl(st, config));
     assert.ok(isUpright(s, config) && s.balancedTime > 7.9, `lost it after the lift: balanced ${s.balancedTime} s`);
   }

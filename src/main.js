@@ -133,7 +133,7 @@ function roundRect(ctx, x, y, w, h, r) {
 // ---- Wind animation -------------------------------------------------------------------
 // Streaks blow across the stage in the wind's direction. Their speed, length and brightness
 // follow the live wind speed, so a gust visibly swells and fades with the physics.
-const streaks = Array.from({ length: 56 }, () => ({
+const streaks = Array.from({ length: config.ui.windStreakCount }, () => ({
   x: Math.random() * VIEW.w, y: 24 + Math.random() * (VIEW.h - 120),
   len: 0.55 + Math.random() * 0.9, spd: 0.7 + Math.random() * 0.7,
   ph: Math.random() * Math.PI * 2, w: 1 + Math.random() * 1.6,
@@ -149,7 +149,7 @@ function updateWindVisuals(dtReal) {
   if (Math.abs(v) > 0.2) windDir = Math.sign(v);
   windClock += dtReal;
   for (const s of streaks) {
-    s.x += windDir * Math.abs(v) * 32 * s.spd * dtReal;     // px/s
+    s.x += windDir * Math.abs(v) * config.ui.windStreakPxPerMs * s.spd * dtReal;     // px/s
     const reach = 40 + windVis * 120;
     if (windDir > 0 && s.x - reach > VIEW.w) { s.x = -reach; s.y = 24 + Math.random() * (VIEW.h - 120); }
     if (windDir < 0 && s.x + reach < 0) { s.x = VIEW.w + reach; s.y = 24 + Math.random() * (VIEW.h - 120); }

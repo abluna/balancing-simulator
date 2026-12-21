@@ -223,14 +223,18 @@ def _cart_force_on_load(s, d, acc, wind_n):
     return total - wind_n
 
 
-def _accelerations(s, d, p, motor_n, wind_n, pinned):
-    """[x'', th1'', th2'', s''] given the motor force on the cart and the wind force on the tank;
-    with `pinned` the slosh coordinate is held fixed (sd = 0) and the other three are solved."""
+def _accelerations(s, d, p, motor_n, wind_n, pin_slosh, cart_accel):
+    """[x'', th1'', th2'', s''] given the motor force on the cart and the wind force on the tank.
+    pin_slosh: the slosh coordinate is held fixed (sd = 0), e.g. against a tank wall.
+    cart_accel: if a number, the cart's acceleration is prescribed (it is held at its speed limit
+    or against an end stop) and only the sticks and slosh are solved; None = the cart is free."""
     g = p["gravity"]
     th1, th2, w1, w2, sl, v = s["theta1"], s["theta2"], s["omega1"], s["omega2"], s["s"], s["v"]
-    sd = 0.0 if pinned else s["sd"]
+    sd = 0.0 if pin_slosh else s["sd"]
     c1, s1, c2, s2 = math.cos(th1), math.sin(th1), math.cos(th2), math.sin(th2)
-    n = 3 if pinned or d["m1"] <= 1e-9 else 4
+    cart_free = cart_accel is None
+    slosh_free = not pin_slosh and d["m1"] > 1e-9
+    free = ([0] if cart_free else []) + [1, 2] + ([3] if slosh_free else [])
 
     Q = [motor_n + wind_n - p["baseFriction"] * v,
          g * (d["mj"] + d["m0"] + d["m1"]) * d["L1"] * s1 - d["c1"] * w1 + d["c2"] * (w2 - w1) + wind_n * d["L1"] * c1,
@@ -245,8 +249,14 @@ def _accelerations(s, d, p, motor_n, wind_n, pinned):
             for j in range(4):
                 M[i][j] += m * (jx[i] * jx[j] + jy[i] * jy[j])
             rhs[i] -= m * (jx[i] * ax + jy[i] * ay)
-    sol = _solve([row[:n] for row in M[:n]], rhs[:n], n)
-    return [sol[0], sol[1], sol[2], sol[3] if n == 4 else 0.0]
+    if not cart_free:
+        for i in range(1, 4):
+            rhs[i] -= M[i][0] * cart_accel
+    sol = _solve([[M[i][j] for j in free] for i in free], [rhs[i] for i in free], len(free))
+    out = [0.0 if cart_free else cart_accel, 0.0, 0.0, 0.0]
+    for k, i in enumerate(free):
+        out[i] = sol[k]
+    return out
 
 
 def step(s, accel_cmd, cfg, d=None):
@@ -262,20 +272,33 @@ def step(s, accel_cmd, cfg, d=None):
     update_wind(s, cfg)
     wind_n = wind_force(s["wind"]["speed"], cfg, d)
 
+    # The cart is held at its speed limit or against an end stop when the motor and the load would
+    # carry it past: then its acceleration is whatever keeps it there (the load feels that, and an
+    # end stop at speed gives the load a real jolt).
+    acc = _accelerations(s, d, p, motor_n, wind_n, False, None)
+    v_free = s["v"] + acc[0] * dt
+    cart_accel = None
+    if abs(v_free) > p["maxBaseSpeed"]:
+        cart_accel = (math.copysign(1.0, v_free) * p["maxBaseSpeed"] - s["v"]) / dt
+    v_next = clamp(v_free, -p["maxBaseSpeed"], p["maxBaseSpeed"])
+    if abs(s["x"] + v_next * dt) > p["trackHalfWidth"]:
+        cart_accel = -s["v"] / dt
+    if cart_accel is not None:
+        acc = _accelerations(s, d, p, motor_n, wind_n, False, cart_accel)
+
     # Slosh mass pinned against a tank wall and still being pushed into it: the wall holds it, so
     # solve with s fixed (otherwise the sticks feel an outward slosh the wall then cancels, which
     # creates energy).
-    acc = _accelerations(s, d, p, motor_n, wind_n, False)
     sdd = acc[3]
     if d["m1"] > 1e-9 and abs(s["s"]) >= d["s_max"] and math.copysign(1.0, s["s"]) * sdd > 0:
         s["sd"] = 0.0
-        acc = _accelerations(s, d, p, motor_n, wind_n, True)
+        acc = _accelerations(s, d, p, motor_n, wind_n, True, cart_accel)
         sdd = 0.0
     if d["m1"] <= 1e-9:
         sdd = 0.0
     s["baseForce"] = _cart_force_on_load(s, d, [acc[0], acc[1], acc[2], sdd], wind_n)
 
-    # Cart: speed limit and end stops.
+    # Cart: integrate, then keep it on the track.
     s["v"] = clamp(s["v"] + acc[0] * dt, -p["maxBaseSpeed"], p["maxBaseSpeed"])
     s["x"] += s["v"] * dt
     if abs(s["x"]) > p["trackHalfWidth"]:

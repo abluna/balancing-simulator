@@ -21,6 +21,8 @@
 //     durMin/Max          gust length range, s (smooth bell-shaped rise and fall)
 //     gapMin/Max          calm time between gusts, s
 //   ui.chartRangeDeg      angle chart shows ±this many degrees
+//   ui.windStreakCount    how many wind streaks the gust animation draws
+//   ui.windStreakPxPerMs  streak speed on screen, pixels/s per m/s of wind
 //   ui.motionMinSpeed     base speed (m/s) above which the direction badge shows an arrow
 //   ui.windArrowPxPerN    wind force arrow length, pixels per newton (capped at ui.windArrowMaxPx)
 //   ui.waveMaxFraction    liquid wave amplitude cap, as a fraction of the free depth above/below the surface
@@ -35,6 +37,8 @@
 //     wTrack/trackSoftLimit  push back before the base reaches the rail ends, m
 //     catchBonus/catchAngle/catchRate  reward plans that end inside the balance controller's catch
 //                         window (both angles within catchAngle rad, both rates under catchRate rad/s)
+//     dtRoll              rollout time step. The balance gains are designed at physics.dt, so the
+//                         catch inside a rollout runs them at this coarser step (kept stable: tested)
 //     doneSeconds         balanced this long = lift finished
 //     seed                seeds the sampler, so a lift is reproducible
 //   controller            auto-balance: accel = kX*x + kV*v + kTheta1*θ1 + kTheta2*θ2 + kOmega1*ω1 + kOmega2*ω2 + kS*s + kSd*s'

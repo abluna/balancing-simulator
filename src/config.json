@@ -61,15 +61,17 @@
     "windArrowPxPerN": 6,
     "windArrowMaxPx": 130,
     "waveMaxFraction": 0.85,
-    "motionMinSpeed": 0.05
+    "motionMinSpeed": 0.05,
+    "windStreakCount": 56,
+    "windStreakPxPerMs": 32
   },
   "swingUp": {
     "decisionSeconds": 0.1,
     "dtRoll": 0.016666666666666666,
     "segmentSeconds": 0.1,
     "segments": 14,
-    "samples": 90,
-    "iterations": 3,
+    "samples": 70,
+    "iterations": 2,
     "elites": 9,
     "sigmaStart": 10,
     "sigmaMin": 1.5,

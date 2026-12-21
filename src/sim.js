@@ -247,15 +247,20 @@ function cartForceOnLoad(state, d, acc, windN) {
 
 /**
  * Accelerations [x'', θ1'', θ2'', s''] for the current state, given the motor force on the cart
- * and the wind force on the tank. The cart is a real mass (it is pushed back by the load). With
- * `pinned`, the slosh coordinate is held fixed (sd = 0) and only the other three are solved.
+ * and the wind force on the tank. The cart is a real mass (it is pushed back by the load).
+ *  - `pinSlosh`: the slosh coordinate is held fixed (sd = 0), e.g. against a tank wall.
+ *  - `cartAccel`: if a number, the cart's acceleration is prescribed (it is held at its speed
+ *    limit or against an end stop) and only the sticks and slosh are solved, so the load feels
+ *    the cart's real motion instead of a push that never happened. null = the cart is free.
  */
-function accelerations(state, d, p, motorN, windN, pinned) {
+function accelerations(state, d, p, motorN, windN, pinSlosh, cartAccel) {
   const g = p.gravity;
   const { theta1: th1, theta2: th2, omega1: w1, omega2: w2, s, v } = state;
-  const sd = pinned ? 0 : state.sd;
+  const sd = pinSlosh ? 0 : state.sd;
   const c1 = Math.cos(th1), s1 = Math.sin(th1), c2 = Math.cos(th2), s2 = Math.sin(th2);
-  const n = pinned || d.m1 <= 1e-9 ? 3 : 4;
+  const cartFree = cartAccel === null;
+  const sloshFree = !pinSlosh && d.m1 > 1e-9;
+  const free = [...(cartFree ? [0] : []), 1, 2, ...(sloshFree ? [3] : [])];
 
   // Generalized forces: motor + wind + rolling friction on the cart, gravity, damping (base
   // pivot and joint), the slosh spring/damper, and the wind on each angle.
@@ -274,8 +279,11 @@ function accelerations(state, d, p, motorN, windN, pinned) {
       rhs[i] -= b.m * (b.jx[i] * b.ax + b.jy[i] * b.ay);
     }
   }
-  const sol = solve(M.slice(0, n).map((row) => row.slice(0, n)), rhs.slice(0, n), n);
-  return [sol[0], sol[1], sol[2], n === 4 ? sol[3] : 0];
+  if (!cartFree) for (let i = 1; i < 4; i++) rhs[i] -= M[i][0] * cartAccel;
+  const sol = solve(free.map((i) => free.map((j) => M[i][j])), free.map((i) => rhs[i]), free.length);
+  const out = [cartFree ? 0 : cartAccel, 0, 0, 0];
+  free.forEach((i, k) => { out[i] = sol[k]; });
+  return out;
 }
 
 /**
@@ -294,21 +302,31 @@ export function step(state, accelCmd, config) {
   updateWind(state, config);
   const windN = windForce(state.wind.speed, config);
 
+  // The cart is held at its speed limit or against an end stop when the motor and the load would
+  // carry it past: then its acceleration is whatever keeps it there (the load feels that, and
+  // an end stop at speed gives the load a real jolt).
+  let acc = accelerations(state, d, p, motorN, windN, false, null);
+  const vFree = state.v + acc[0] * dt;
+  let cartAccel = null;
+  if (Math.abs(vFree) > p.maxBaseSpeed) cartAccel = (Math.sign(vFree) * p.maxBaseSpeed - state.v) / dt;
+  const vNext = clamp(vFree, -p.maxBaseSpeed, p.maxBaseSpeed);
+  if (Math.abs(state.x + vNext * dt) > p.trackHalfWidth) cartAccel = -state.v / dt;
+  if (cartAccel !== null) acc = accelerations(state, d, p, motorN, windN, false, cartAccel);
+
   // Slosh mass pinned against a tank wall and still being pushed into it: the wall holds it, so
   // solve with s fixed (otherwise the sticks would feel an outward slosh that the wall then
   // cancels, which creates energy).
-  let acc = accelerations(state, d, p, motorN, windN, false);
   let sdd = acc[3];
   const wall = Math.sign(state.s);
   if (d.m1 > 1e-9 && Math.abs(state.s) >= d.sMax && wall * sdd > 0) {
     state.sd = 0;
-    acc = accelerations(state, d, p, motorN, windN, true);
+    acc = accelerations(state, d, p, motorN, windN, true, cartAccel);
     sdd = 0;
   }
   if (d.m1 <= 1e-9) sdd = 0;
   state.baseForce = cartForceOnLoad(state, d, [acc[0], acc[1], acc[2], sdd], windN);
 
-  // Cart: speed limit and end stops.
+  // Cart: integrate, then keep it on the track.
   state.v = clamp(state.v + acc[0] * dt, -p.maxBaseSpeed, p.maxBaseSpeed);
   state.x += state.v * dt;
   if (Math.abs(state.x) > p.trackHalfWidth) {
