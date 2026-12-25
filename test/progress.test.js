@@ -1,0 +1,82 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import cfg from '../game/config.json' with { type: 'json' };
+import { genomeLength } from '../game/brain.js';
+import { createProgress } from '../game/progress.js';
+
+function memory() {
+  const items = new Map();
+  const storage = {
+    getItem: (k) => items.get(k) ?? null,
+    setItem: (k, v) => items.set(k, String(v)),
+    removeItem: (k) => items.delete(k),
+  };
+  return { items, get: () => storage };
+}
+
+const assertFresh = (state) => {
+  assert.equal(state.round, 1);
+  assert.equal(state.best, null);
+  assert.equal(state.genomes.length, 40);
+  assert.ok(state.genomes.every((g) => g.length === genomeLength(cfg)));
+};
+
+function trained(storage, config = cfg) {
+  const progress = createProgress(storage, config);
+  const state = progress.load();
+  state.round = 12;
+  state.best = { genome: state.genomes[0], score: 300, distance: 300, lapTime: null };
+  progress.save(state);
+  return state;
+}
+
+test('saved progress is loaded back', () => {
+  const store = memory();
+  const state = trained(store.get);
+  assert.deepEqual(createProgress(store.get, cfg).load(), state);
+});
+
+test('start over forgets it', () => {
+  const store = memory();
+  trained(store.get);
+  createProgress(store.get, cfg).clear();
+  assertFresh(createProgress(store.get, cfg).load());
+});
+
+test('corrupt or half-written progress starts fresh', () => {
+  for (const text of ['not json', '{}', 'null', '{"round":3,"genomes":[[1,2]]}']) {
+    const store = memory();
+    store.get().setItem('booster-car-drivers', text);
+    assertFresh(createProgress(store.get, cfg).load());
+  }
+});
+
+test('blocked storage never stops training', () => {
+  const blocked = () => {
+    throw new Error('blocked');
+  };
+  const progress = createProgress(blocked, cfg);
+  const state = progress.load();
+  assertFresh(state);
+  progress.save(state);
+  progress.clear();
+});
+
+test('a different network shape starts fresh', () => {
+  const store = memory();
+  trained(store.get);
+  const config = { ...cfg, evolve: { ...cfg.evolve, hidden: 6 } };
+  const state = createProgress(store.get, config).load();
+  assert.equal(state.round, 1);
+  assert.equal(state.genomes[0].length, genomeLength(config));
+});
+
+test('an edited track keeps the drivers but not the best', () => {
+  const store = memory();
+  const saved = trained(store.get);
+  const config = { ...cfg, track: { ...cfg.track, width: 15 } };
+  const state = createProgress(store.get, config).load();
+  assert.equal(state.round, 12);
+  assert.deepEqual(state.genomes, saved.genomes);
+  assert.equal(state.best, null);
+});

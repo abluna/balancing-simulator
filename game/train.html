@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Booster car: training</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #10151f; }
+    body { font: 14px/1.5 system-ui, sans-serif; color: #fff; }
+    canvas { display: block; }
+    .panel { position: fixed; padding: 10px 14px; border-radius: 8px; background: rgba(10, 14, 22, .65); }
+    #hud { top: 12px; left: 12px; min-width: 180px; }
+    #help { bottom: 12px; left: 12px; }
+    #fuel { height: 8px; margin-top: 6px; border-radius: 4px; background: #333b4a; overflow: hidden; }
+    #fuel div { height: 100%; background: #ffa62b; }
+    #time { font-size: 28px; font-variant-numeric: tabular-nums; }
+    #finish { top: 20%; left: 50%; transform: translateX(-50%); font-size: 18px; white-space: nowrap; }
+    button { font: inherit; color: #fff; background: #333b4a; border: 0; border-radius: 4px; padding: 3px 10px; margin: 6px 4px 0 0; cursor: pointer; }
+    button[aria-pressed="true"] { background: #ffa62b; color: #10151f; }
+    a { color: #ffc043; }
+    #error { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../node_modules/three/build/three.module.js",
+        "@dimforge/rapier3d-compat": "../node_modules/@dimforge/rapier3d-compat/dist/rapier.mjs"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="panel" id="hud">
+    <div id="round">Round 1</div>
+    <div id="driving"></div>
+    <div id="leader"></div>
+    <div id="best"></div>
+    <div id="controls"><button id="pause">Pause</button></div>
+    <button id="reset">Start over</button>
+    <div><a href="index.html">Back to the game</a></div>
+  </div>
+  <div class="panel" id="error" hidden></div>
+  <script type="module" src="train.js"></script>
+</body>
+</html>
