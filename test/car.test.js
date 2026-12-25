@@ -117,3 +117,23 @@ test('browser shortcuts are not game keys', () => {
   assert.ok(isShortcut({ altKey: true }));
   assert.ok(!isShortcut({ shiftKey: true }));
 });
+
+test('ghost cars pass through each other and drive as they would alone', () => {
+  const drive = (parked) => {
+    const world = createWorld(RAPIER, openGround);
+    const car = createCar(RAPIER, world, cfg, { ghost: true });
+    const other = parked ? createCar(RAPIER, world, cfg, { ghost: true }) : null;
+    other?.reset({ x: 0, z: 6, heading: 0 });
+    for (let i = 0; i < 180; i++) {
+      car.update({ ...NO_INPUT, throttle: 1 });
+      other?.update(NO_INPUT);
+      world.step();
+    }
+    return { end: car.body.translation(), parked: other && other.body.translation() };
+  };
+  const alone = drive(false);
+  const together = drive(true);
+  for (const k of ['x', 'y', 'z']) assert.ok(Math.abs(alone.end[k] - together.end[k]) < 1e-6, k);
+  assert.ok(together.end.z > 12);
+  assert.ok(Math.abs(together.parked.z - 6) < 0.01);
+});

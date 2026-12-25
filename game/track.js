@@ -16,6 +16,39 @@ export function ovalPath({ x, z0, z1, radius, bendSegments }) {
   return [...bend(z1, 1), ...bend(z0, -1)];
 }
 
+/** Length of one lap along the centre line. */
+export const lapLength = ({ z0, z1, radius }) => 2 * (z1 - z0) + 2 * Math.PI * radius;
+
+/**
+ * How far round the centre line p is, from the (x - radius, z0) corner: up that
+ * straight, round the far bend, down the other straight and round the near bend.
+ */
+export function roadDistance(oval, p) {
+  const { x, z0, z1, radius } = oval;
+  const straight = z1 - z0;
+  const half = Math.PI * radius;
+  if (p.z > z1) return straight + radius * Math.atan2(p.z - z1, x - p.x);
+  if (p.z < z0) return 2 * straight + half + radius * Math.atan2(z0 - p.z, p.x - x);
+  if (p.x < x) return p.z - z0;
+  return straight + half + (z1 - p.z);
+}
+
+/** The centre-line point s metres round; s wraps both ways. */
+export function pointAt(oval, s) {
+  const { x, z0, z1, radius } = oval;
+  const straight = z1 - z0;
+  const half = Math.PI * radius;
+  const lap = lapLength(oval);
+  let d = ((s % lap) + lap) % lap;
+  if (d < straight) return { x: x - radius, z: z0 + d };
+  d -= straight;
+  if (d < half) return { x: x - radius * Math.cos(d / radius), z: z1 + radius * Math.sin(d / radius) };
+  d -= half;
+  if (d < straight) return { x: x + radius, z: z1 - d };
+  d -= straight;
+  return { x: x + radius * Math.cos(d / radius), z: z0 - radius * Math.sin(d / radius) };
+}
+
 /** True if a car at p is down on the ground outside the road. */
 export function offRoad({ oval, width, offRoadBelow }, p) {
   const nearest = Math.max(oval.z0, Math.min(oval.z1, p.z));

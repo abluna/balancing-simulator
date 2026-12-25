@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, rotate, NO_INPUT } from '../game/car.js';
-import { obstacleBoxes, orientation, ovalPath } from '../game/track.js';
+import { obstacleBoxes, orientation, ovalPath, lapLength, roadDistance, pointAt } from '../game/track.js';
 import { createRace, crossesGate, inHazard, needsRespawn, formatTime } from '../game/race.js';
 
 before(() => RAPIER.init());
@@ -182,4 +182,16 @@ test('only a car down on the ground outside the road is off it', () => {
   assert.ok(at(30, 0.85, 100), 'inside the far bend');
   assert.ok(!at(30, 0.85, 130), 'on the far bend');
   assert.ok(!at(9, 3, 60), 'still in the air');
+});
+
+test('road distance runs round the oval and pointAt undoes it', () => {
+  const { oval } = track;
+  const lap = lapLength(oval);
+  assert.ok(Math.abs(lap - (240 + 60 * Math.PI)) < 1e-9);
+  assert.equal(roadDistance(oval, { x: 0, z: -6 }), 14);
+  assert.ok(Math.abs(roadDistance(oval, { x: 30, z: 130 }) - (120 + 15 * Math.PI)) < 1e-9);
+  assert.ok(Math.abs(roadDistance(oval, { x: 60, z: 100 }) - (120 + 30 * Math.PI)) < 1e-9);
+  for (let s = -5; s < lap; s += 7.3) {
+    assert.ok(Math.abs(roadDistance(oval, pointAt(oval, s)) - ((s + lap) % lap)) < 1e-6, `at ${s}`);
+  }
 });

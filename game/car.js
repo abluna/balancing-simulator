@@ -47,7 +47,11 @@ export function wheelThrottles(input, tilt) {
   });
 }
 
-export function createCar(RAPIER, world, cfg) {
+// Rapier collision groups, membership << 16 | filter. A ghost is in group 2 and
+// only meets group 1, so it touches the track but never another ghost.
+const GHOST_GROUPS = 0x00020001;
+
+export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
   const { chassis: c, wheels: w, drive, boost } = cfg;
 
   const body = world.createRigidBody(
@@ -60,7 +64,7 @@ export function createCar(RAPIER, world, cfg) {
   );
   const { x, y, z } = c.half;
   const inertia = (a, b) => (c.mass / 3) * (a * a + b * b);
-  world.createCollider(
+  const hull = world.createCollider(
     RAPIER.ColliderDesc.cuboid(x, y, z).setMassProperties(
       c.mass,
       { x: 0, y: c.comY, z: 0 },
@@ -69,6 +73,7 @@ export function createCar(RAPIER, world, cfg) {
     ),
     body,
   );
+  if (ghost) hull.setCollisionGroups(GHOST_GROUPS);
 
   const vehicle = world.createVehicleController(body);
   vehicle.indexUpAxis = 1;
@@ -128,7 +133,7 @@ export function createCar(RAPIER, world, cfg) {
         vehicle.setWheelBrake(i, brake);
         vehicle.setWheelSteering(i, end > 0 ? steer : 0);
       });
-      vehicle.updateVehicle(cfg.dt);
+      vehicle.updateVehicle(cfg.dt, undefined, ghost ? GHOST_GROUPS : undefined);
       fireBoosters(input);
     },
 
