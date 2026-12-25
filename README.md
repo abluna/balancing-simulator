@@ -4,7 +4,7 @@ A double inverted pendulum on a cart, in the browser. Two stacked sticks carry a
 water, and the only thing you can do is push the cart left or right. Random wind gusts shove the
 tank, and the swinging load pushes back on the cart.
 
-Plain JavaScript and an HTML canvas, no dependencies. A small Python toolkit (standard library
+Plain JavaScript and an HTML canvas; the simulator has no dependencies. A small Python toolkit (standard library
 only) designs the auto-balance gains.
 
 ## Run it
@@ -16,6 +16,33 @@ npm start
 Then open http://localhost:8000. The server only listens on `127.0.0.1`.
 
 You need a recent browser (Chrome 123+, Safari 17.2+, Firefox 138+) and, for the tests, Node 20.10+.
+
+## Booster car game
+
+A 3D car with a booster at the back and one beside each wheel. Race one lap against the clock: a ramp
+jump over a gap, a wall to hop and two walls to weave round. Take the five checkpoints in order
+(the next one is yellow). Falling into the gap puts you back at your last checkpoint while the
+clock keeps running. Your best time is saved in the browser.
+
+```bash
+npm install
+npm start
+```
+
+Then open http://localhost:8000/game/.
+
+| Key | What it does |
+|---|---|
+| `W` `S` | Drive; brake, then reverse |
+| `A` `D` | Steer |
+| `Space` | Jump (all four wheel boosters) |
+| `Shift` | Rear booster |
+| Arrows | Tilt: up/down for nose down/up, left/right to roll |
+| `R` | Respawn at the last checkpoint |
+| `Enter` | Restart the race |
+
+Fuel refills while at least two wheels are on the ground and no booster is firing. Tuning numbers
+and the track layout are in `game/config.json`.
 
 ## Controls
 
@@ -57,6 +84,7 @@ wind and base speed over the last ten seconds.
 ## Tests and tuning
 
 ```bash
+npm install                               # needed for the game's tests
 npm test                                  # JS tests (Node's built-in runner)
 cd tools && python3 -m unittest -q test_sim   # Python tests
 cd tools && python3 tune.py               # redesign the auto-balance gains

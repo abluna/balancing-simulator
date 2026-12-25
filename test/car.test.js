@@ -1,0 +1,112 @@
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import RAPIER from '@dimforge/rapier3d-compat';
+import cfg from '../game/config.json' with { type: 'json' };
+import { createWorld, createCar, rotate, wheelThrottles, NO_INPUT } from '../game/car.js';
+import { readInput } from '../game/input.js';
+
+before(() => RAPIER.init());
+
+// Handling is tested on open ground; track.test.js covers the track.
+const openGround = { ...cfg, track: null };
+
+// A car that has settled on its wheels.
+function setup() {
+  const world = createWorld(RAPIER, openGround);
+  const car = createCar(RAPIER, world, cfg);
+  run(world, car, {}, 2);
+  return { world, car };
+}
+
+function run(world, car, input, seconds) {
+  for (let i = 0; i < Math.round(seconds / cfg.dt); i++) {
+    car.update({ ...NO_INPUT, ...input });
+    world.step();
+  }
+}
+
+const up = (car) => rotate(car.body.rotation(), { x: 0, y: 1, z: 0 });
+const forward = (car) => rotate(car.body.rotation(), { x: 0, y: 0, z: 1 });
+
+test('rests level on all four wheels', () => {
+  const { car } = setup();
+  assert.equal(car.grounded(), 4);
+  assert.ok(up(car).y > 0.999);
+  assert.ok(Math.abs(car.speed()) < 0.05);
+});
+
+test('drives forward, then brakes and reverses', () => {
+  const { world, car } = setup();
+  run(world, car, { throttle: 1 }, 3);
+  assert.ok(car.speed() > 10, `speed ${car.speed()}`);
+  assert.ok(car.body.translation().z > 10);
+  run(world, car, { throttle: -1 }, 5);
+  assert.ok(car.speed() < -3, `speed ${car.speed()}`);
+});
+
+test('steering left turns towards +x', () => {
+  const { world, car } = setup();
+  run(world, car, { throttle: 1, steer: 1 }, 1.5);
+  assert.ok(forward(car).x > 0.2);
+  assert.ok(up(car).y > 0.9);
+});
+
+test('jump lifts the car level and burns fuel', () => {
+  const { world, car } = setup();
+  const y = car.body.translation().y;
+  run(world, car, { jump: true }, 1);
+  assert.ok(car.body.translation().y > y + 1);
+  assert.ok(up(car).y > 0.99);
+  assert.ok(car.fuel < cfg.boost.fuel);
+});
+
+test('rear booster speeds the car up without the engine', () => {
+  const { world, car } = setup();
+  run(world, car, { rear: true }, 1);
+  assert.ok(car.speed() > 4, `speed ${car.speed()}`);
+  assert.ok(up(car).y > 0.99);
+});
+
+test('arrow tilts go the right way in the air', () => {
+  for (const [input, check] of [
+    [{ pitch: 1 }, (car) => forward(car).y < -0.1],
+    [{ pitch: -1 }, (car) => forward(car).y > 0.1],
+    // Rolling right drops the right (-x) side, so the car's up leans to -x.
+    [{ roll: 1 }, (car) => up(car).x < -0.1],
+    [{ roll: -1 }, (car) => up(car).x > 0.1],
+  ]) {
+    const { world, car } = setup();
+    car.body.setTranslation({ x: 0, y: 20, z: 0 }, true);
+    run(world, car, input, 0.4);
+    assert.ok(check(car), JSON.stringify(input));
+  }
+});
+
+test('tilt still steers the car while jumping', () => {
+  assert.deepEqual(wheelThrottles({ ...NO_INPUT, jump: true, pitch: 1 }, 0.25), [0.75, 0.75, 1, 1]);
+  assert.deepEqual(wheelThrottles({ ...NO_INPUT, roll: -1 }, 0.25), [0, 0.25, 0, 0.25]);
+});
+
+test('empty tank stops the boosters; it refills only on the ground', () => {
+  const { world, car } = setup();
+  run(world, car, { jump: true }, 6);
+  car.fuel = 0;
+  car.body.setTranslation({ x: 0, y: 30, z: 0 }, true);
+  car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  run(world, car, { jump: true, rear: true }, 0.5);
+  assert.deepEqual(car.wheelBoost, [0, 0, 0, 0]);
+  assert.equal(car.rearBoost, 0);
+  assert.ok(car.body.linvel().y < -4);
+  run(world, car, {}, 0.5);
+  assert.equal(car.fuel, 0);
+  car.reset();
+  car.fuel = 0;
+  run(world, car, {}, 3);
+  assert.ok(car.fuel > 50);
+});
+
+test('keys map to car input', () => {
+  const input = readInput(new Set(['KeyW', 'KeyD', 'Space', 'ArrowLeft', 'ShiftRight']));
+  assert.deepEqual(input, { throttle: 1, steer: -1, jump: true, pitch: 0, roll: -1, rear: true });
+});
+
