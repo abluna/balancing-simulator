@@ -3,12 +3,18 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, carWidth, rotate, NO_INPUT } from '../game/car.js';
-import { obstacleBoxes, orientation, ovalPath, lapLength, roadDistance, pointAt } from '../game/track.js';
+import { obstacleBoxes, orientation, checkpoints, clearance, jumpWalls, roadEdges, lapLength, roadDistance, pointAt } from '../game/track.js';
 import { createRace, crossesGate, inHazard, needsRespawn, formatTime } from '../game/race.js';
+
+import { foul } from '../game/foul.js';
+import { createRun } from '../game/run.js';
 
 before(() => RAPIER.init());
 
 const { track } = cfg;
+const gates = checkpoints(track);
+const lap = lapLength(track);
+const at = (s, offset) => pointAt(track, s, offset);
 const up = (car) => rotate(car.body.rotation(), { x: 0, y: 1, z: 0 });
 const forward = (car) => rotate(car.body.rotation(), { x: 0, y: 0, z: 1 });
 const clamp = (v) => Math.max(-1, Math.min(1, v));
@@ -41,65 +47,91 @@ function autopilot({ world, car }, race, waypoints, { seconds = 90, jumpAt = () 
     const input = { ...NO_INPUT, throttle: car.speed() < limit ? 1 : 0, steer: clamp(3 * error), jump: jumpAt(p) };
     car.update(input);
     world.step();
-    race.update(p, car.body.translation(), cfg.dt, true);
-    hazardHit ||= inHazard(track.hazards, car.body.translation());
+    race.update(p, car.body.translation(), cfg.dt, true, car.locate());
+    hazardHit ||= inHazard(track, car.body.translation());
     if (needsRespawn(cfg, car.body.translation())) respawnAt ??= race.next;
   }
   return { hazardHit, respawnAt };
 }
 
-// [x, z, speed limit]
-const LAP = [
-  [-1.5, 12, 30], [0, 24, 30], [0, 60, 30], [3.5, 80, 14], [3.5, 90, 14], [4, 115, 12], [15, 126, 12], [30, 130, 12], [45, 126, 12],
-  [55, 110, 10], [56.5, 95, 10], [56.5, 84, 11], [60, 70, 12], [60, 35, 13], [63, 15, 9], [63.5, 5, 9], [57, -12, 9], [57, -24, 9],
-  [51, -36, 9], [43, -46, 10], [30, -50, 12], [15, -49, 10], [4, -46, 10], [1, -30, 10], [3, -17, 10], [1, -4, 12], [0, 12, 12],
-];
-
-const jumpTheWall = (p) => p.x > 50 && p.z > 56 && p.z < 66;
-
-test('a full lap can be driven: gap, wall, half walls, posts and every checkpoint', () => {
-  const rig = setup();
+test('a full lap can be driven: both gaps, three walls, posts and every checkpoint', () => {
+  const { car, world } = setup();
   const race = createRace(track, cfg.start);
-  const { respawnAt } = autopilot(rig, race, LAP, { jumpAt: jumpTheWall });
-  const p = rig.car.body.translation();
-  assert.ok(race.finished, `stopped at checkpoint ${race.next}, x ${p.x.toFixed(1)} z ${p.z.toFixed(1)}`);
-  assert.equal(respawnAt, null, 'stayed on the road and out of the gap');
-  assert.ok(up(rig.car).y > 0.9);
+  const run = createRun(cfg, cfg.start);
+  const walls = jumpWalls(track, carWidth(cfg));
+  const passed = new Set();
+  for (let i = 0; i < 90 / cfg.dt && !race.finished; i++) {
+    const p = { ...car.body.translation() };
+    const s = car.at;
+    const ahead = (d) => (d - s + lap) % lap;
+    const obstacle = track.walls.find(w => w.offset != null && ahead(w.at + 6) < 30);
+    const offset = obstacle ? (obstacle.offset > 0 ? -4 : 4) : 0;
+    const { x, z } = at(s + 10, offset);
+    const f = forward(car);
+    const error = Math.atan2((x - p.x) * f.z - (z - p.z) * f.x, (x - p.x) * f.x + (z - p.z) * f.z);
+    const gap = track.hazards.some(h => ahead(h.at + h.length) < 55);
+    const jump = track.hazards.some(h => ahead(h.at + 6) < 20) ||
+      walls.some(w => ahead(w.at) < 10);
+    car.update({ ...NO_INPUT, throttle: car.speed() < (gap ? 15 : 10) ? 1 : 0, steer: clamp(3 * error), jump });
+    world.step();
+    const q = car.body.translation();
+    car.locate();
+    race.update(p, q, cfg.dt, true, car.at);
+    const out = foul(RAPIER, world, car, cfg);
+    assert.equal(out, null, 'at ' + s + ' y ' + q.y);
+    assert.ok(!needsRespawn(cfg, q));
+    run.update(car.at, race.time, { out, finished: race.finished });
+    for (const j of [...walls, ...track.hazards]) {
+      if (Math.abs(s - j.at - (j.length ?? 0) / 2) < .2) {
+        assert.ok(q.y > (j.below ?? j.height));
+        passed.add(j.at);
+      }
+    }
+  }
+  assert.ok(race.finished, 'stopped at ' + car.at);
+  assert.equal(passed.size, 5);
+  assert.ok(run.distance >= lap);
+  assert.ok(up(car).y > 0.9);
 });
 
-test('a slow car drops into the gap', () => {
-  const race = createRace(track, cfg.start);
-  const { hazardHit } = autopilot(setup(), race, [[0, 20, 6], [0, 60, 6]], { seconds: 15 });
-  assert.ok(hazardHit);
-  assert.equal(race.next, 0);
+test('a slow car drops into each gap', () => {
+  for (const h of track.hazards) {
+    const race = createRace(track, cfg.start);
+    const end = at(h.at + h.length + 20);
+    const { hazardHit } = autopilot(setup(at(h.at - 18)), race, [[end.x, end.z, 6]], { seconds: 15 });
+    assert.ok(hazardHit);
+    assert.equal(race.next, 0);
+  }
 });
 
-test('the wall across the road cannot be passed without jumping', () => {
-  const rig = setup({ x: 60, z: 80, heading: 180 });
-  autopilot(rig, createRace(track, cfg.start), [[60, 35, 12]], { seconds: 8 });
-  assert.ok(rig.car.body.translation().z > 55);
+function blocked(w, distance, speed, seconds) {
+  const rig = setup(at(w.at - distance, w.offset));
+  const end = at(w.at + 12, w.offset);
+  autopilot(rig, createRace(track, cfg.start), [[end.x, end.z, speed]], { seconds });
+  const s = roadDistance(track, rig.car.body.translation());
+  assert.ok(s < w.at && s > w.at - 5, 'stopped at ' + s);
+}
+
+test('no full wall can be passed without jumping', () => {
+  for (const wall of jumpWalls(track, carWidth(cfg))) blocked(wall, 16, 12, 8);
 });
 
-test('the half wall on the first straight stops a car that does not steer round it', () => {
-  const rig = setup({ x: -3.5, z: 72, heading: 0 });
-  autopilot(rig, createRace(track, cfg.start), [[-3.5, 100, 12]], { seconds: 8 });
-  assert.ok(rig.car.body.translation().z < 86);
+test('the first half wall stops a car that does not steer round it', () => {
+  blocked(track.walls[1], 14, 12, 8);
 });
 
 test('the post on the last bend stops a car that holds the middle of the road', () => {
-  const rig = setup({ x: 18, z: -48, heading: 315 });
-  autopilot(rig, createRace(track, cfg.start), [[0, -30, 10]], { seconds: 6 });
-  assert.ok(rig.car.body.translation().x > 8);
+  blocked(track.walls.find(w => w.at === 738), 12, 10, 6);
 });
 
 test('every checkpoint is a safe place to respawn', () => {
-  for (const gate of track.checkpoints) {
+  for (const gate of gates) {
     const { car } = setup(gate);
     assert.equal(car.grounded(), 4);
     assert.ok(up(car).y > 0.99);
     const p = car.body.translation();
     assert.ok(Math.hypot(p.x - gate.x, p.z - gate.z) < 0.5);
-    assert.ok(!inHazard(track.hazards, p));
+    assert.ok(!inHazard(track, p));
     const f = forward(car);
     assert.ok(Math.abs(f.x - Math.sin((gate.heading * Math.PI) / 180)) < 0.05);
     assert.ok(Math.abs(f.z - Math.cos((gate.heading * Math.PI) / 180)) < 0.05);
@@ -118,20 +150,20 @@ test('the race takes checkpoints in order, times the lap and remembers the spawn
   const through = (gate) => {
     const rad = (gate.heading * Math.PI) / 180;
     const at = (d) => ({ x: gate.x + d * Math.sin(rad), z: gate.z + d * Math.cos(rad) });
-    race.update(at(-1), at(1), 1, true);
+    race.update(at(-1), at(1), 1, true, gate.at);
   };
   race.update({ x: 0, z: 0 }, { x: 0, z: 0 }, 1, false);
   assert.equal(race.time, 0, 'the clock waits for the first drive input');
-  through(track.checkpoints[2]);
+  through(gates[2]);
   assert.equal(race.next, 0);
   assert.equal(race.spawn(), cfg.start);
-  through(track.checkpoints[0]);
-  assert.equal(race.spawn(), track.checkpoints[0]);
-  track.checkpoints.slice(1).forEach(through);
+  through(gates[0]);
+  assert.deepEqual(race.spawn(), gates[0]);
+  gates.slice(1).forEach(through);
   assert.ok(race.finished);
-  assert.equal(race.time, 6);
-  through(track.checkpoints[0]);
-  assert.equal(race.time, 6);
+  assert.equal(race.time, gates.length + 1);
+  through(gates[0]);
+  assert.equal(race.time, gates.length + 1);
   race.restart();
   assert.deepEqual([race.next, race.time, race.finished], [0, 0, false]);
 });
@@ -141,78 +173,136 @@ test('lap times are formatted as minutes and seconds', () => {
   assert.equal(formatTime(65.4321), '1:05.43');
 });
 
-test('a ramp box has its top face on the two given points', () => {
-  const [box] = obstacleBoxes({
-    ...track,
-    walls: [],
-    ramps: [{ x: 0, width: 2, z0: 0, z1: 4, y0: 0, y1: 3 }],
+test('every ramp top meets its endpoints, including on the transverse road', () => {
+  const ramps = obstacleBoxes(track).filter(b => b.kind === 'ramp');
+  assert.equal(ramps.length, 4);
+  ramps.forEach((box, i) => {
+    const h = track.hazards[Math.floor(i / 2)];
+    const q = orientation(box.yaw, box.pitch);
+    const side = i % 2 ? -1 : 1;
+    for (const end of [-1, 1]) {
+      const r = rotate(q, { x: 0, y: box.half.y, z: end * box.half.z });
+      const lip = h.at + (i % 2 ? h.length : 0);
+      const want = at(end === side ? lip : lip - side * h.ramp);
+      assert.ok(Math.abs(box.center.y + r.y - (end === side ? h.height : 0)) < 1e-9);
+      for (const axis of ['x', 'z']) assert.ok(Math.abs(box.center[axis] + r[axis] - want[axis]) < 1e-9);
+    }
   });
-  const q = orientation(box.yaw, box.pitch);
-  for (const [end, y, z] of [[-1, 0, 0], [1, 3, 4]]) {
-    const r = rotate(q, { x: 0, y: box.half.y, z: end * box.half.z });
-    assert.ok(Math.abs(box.center.y + r.y - y) < 1e-9);
-    assert.ok(Math.abs(box.center.z + r.z - z) < 1e-9);
-  }
 });
 
-test('the track is an oval: two straights joined by half circles', () => {
-  const { x, z0, z1, radius } = track.oval;
-  for (const p of ovalPath(track.oval)) {
-    const nearest = Math.max(z0, Math.min(z1, p.z));
-    assert.ok(Math.abs(Math.hypot(p.x - x, p.z - nearest) - radius) < 1e-9);
+test('two circular lobes meet at a single square junction', () => {
+  for (const edge of roadEdges(track).flat()) {
+    for (const p of edge) assert.ok(Math.abs(clearance(track, p)) < 1e-9);
   }
+  assert.equal(at(0).x, at(lap / 2).x);
+  assert.equal(at(0).z, at(lap / 2).z);
 });
 
 test('cutting across the grass past the gap puts the car back before checkpoint 1', () => {
   const race = createRace(track, cfg.start);
-  const bypass = [[2, 8, 8], [14, 22, 8], [14, 55, 12], [0, 68, 8], [0, 90, 8]];
+  const bypass = [[0, 19, 8], [16, 35, 8], [16, 65, 12], [0, 74, 8], [0, 92, 8]];
   const { respawnAt } = autopilot(setup(), race, bypass, {
     seconds: 30,
-    jumpAt: (p) => p.x > 3 && p.x < 9 && p.z < 30,
+    jumpAt: (p) => p.z > 16 && p.z < 28,
   });
   assert.equal(respawnAt, 0);
 });
 
 test('only a car down on the ground outside the road is off it', () => {
-  const at = (x, y, z) => needsRespawn(cfg, { x, y, z });
-  assert.ok(!at(0, 0.85, 10));
-  assert.ok(!at(-6, 0.85, 60));
-  assert.ok(at(9, 0.85, 60), 'infield');
-  assert.ok(at(-9, 0.85, 60), 'outside');
-  assert.ok(at(30, 0.85, 100), 'inside the far bend');
-  assert.ok(!at(30, 0.85, 130), 'on the far bend');
-  assert.ok(!at(9, 3, 60), 'still in the air');
+  const out = (s, offset, y = .85) => needsRespawn(cfg, { ...at(s, offset), y });
+  assert.ok(!out(15, 0));
+  assert.ok(!out(50, -6));
+  assert.ok(out(50, 9));
+  assert.ok(out(50, -9));
+  assert.ok(out(190, 63));
+  assert.ok(!out(190, 0));
+  assert.ok(!out(50, 9, 3));
 });
 
-test('road distance runs round the oval and pointAt undoes it', () => {
-  const { oval } = track;
-  const lap = lapLength(oval);
-  assert.ok(Math.abs(lap - (240 + 60 * Math.PI)) < 1e-9);
-  assert.equal(roadDistance(oval, { x: 0, z: -6 }), 14);
-  assert.ok(Math.abs(roadDistance(oval, { x: 30, z: 130 }) - (120 + 15 * Math.PI)) < 1e-9);
-  assert.ok(Math.abs(roadDistance(oval, { x: 60, z: 100 }) - (120 + 30 * Math.PI)) < 1e-9);
-  for (let s = -5; s < lap; s += 7.3) {
-    assert.ok(Math.abs(roadDistance(oval, pointAt(oval, s)) - ((s + lap) % lap)) < 1e-6, `at ${s}`);
+test('road distance runs continuously round the eight and pointAt undoes it', () => {
+  assert.ok(Math.abs(lap - (252 + 189 * Math.PI)) < 1e-9);
+  assert.ok(Math.abs(roadDistance(track, cfg.start) - (lap - 26)) < 1e-9);
+  assert.ok(Math.abs(at(63).z - 83) < 1e-9);
+  assert.ok(Math.abs(at(lap / 2 - 63).x - 63) < 1e-9);
+  for (const direction of [1, -1]) {
+    let previous = 0;
+    for (let d = 0; d < lap + 5; d += .25) {
+      const s = d * direction;
+      previous = roadDistance(track, at(s, 3), previous);
+      assert.ok(Math.abs(previous - ((s + 2 * lap) % lap)) < 1e-6, 'at ' + s);
+    }
   }
 });
 
 test('each post and half wall leaves room to drive past, on the road', () => {
-  const { oval, width, walls } = track;
   const car = carWidth(cfg);
-  const passable = walls.filter((w) => width - w.width >= car);
-  assert.equal(passable.length, walls.length - 1, 'all but the one to jump');
+  const passable = track.walls.filter(w => track.width - w.width >= car);
+  assert.equal(passable.length, 8);
   for (const w of passable) {
-    const nearest = Math.max(oval.z0, Math.min(oval.z1, w.z));
-    const middle = Math.hypot(w.x - oval.x, w.z - nearest) - oval.radius;
-    // A turned post reaches further than half its width.
-    const reach = Math.abs(w.z - nearest) > 0 ? Math.hypot(w.width, w.depth) / 2 : w.width / 2;
-    const gap = Math.max(width / 2 - (middle + reach), middle - reach + width / 2);
-    assert.ok(gap > car * 1.5, `${JSON.stringify(w)} leaves ${gap}`);
+    const gap = track.width / 2 - track.barrier.thickness / 2 + Math.abs(w.offset) - Math.hypot(w.width, w.depth) / 2;
+    assert.ok(gap > car * 1.5, JSON.stringify(w));
   }
 });
 
 test('the post after the start stops a car that drives at it', () => {
-  const rig = setup({ x: 4, z: 0, heading: 0 });
-  autopilot(rig, createRace(track, cfg.start), [[4, 30, 10]], { seconds: 5 });
-  assert.ok(rig.car.body.translation().z < 12);
+  blocked(track.walls.at(-1), 12, 10, 5);
+});
+
+test('both crossing roads are open, even near their edges', () => {
+  for (const s of [0, lap / 2]) {
+    for (const offset of [-5, 0, 5]) {
+      const { car, world } = setup(at(s - 10, offset));
+      for (let i = 0; i < 180; i++) {
+        car.update({ ...NO_INPUT, throttle: 1 });
+        world.step();
+        car.locate();
+        assert.equal(foul(RAPIER, world, car, cfg), null);
+        assert.ok(!needsRespawn(cfg, car.body.translation()));
+        if (car.at > s + 10 && car.at < s + 15) break;
+      }
+      assert.ok(car.at > s + 10 && car.at < s + 15);
+    }
+  }
+  for (const b of obstacleBoxes(track).filter(b => b.kind === 'barrier')) {
+    const dx = Math.abs(b.center.x), dz = Math.abs(b.center.z - track.crossingZ);
+    if (Math.hypot(dx, dz) > b.half.z + track.width) continue;
+    assert.ok(dx - Math.abs(b.sin) * b.half.z >= track.width / 2 - 1e-8);
+    assert.ok(dz - Math.abs(b.cos) * b.half.z >= track.width / 2 - 1e-8);
+  }
+});
+
+test('a wrong turn on either pass earns no distance or checkpoint', () => {
+  for (const s of [0, lap / 2]) {
+    const { car } = setup(at(s - 10));
+    const run = createRun(cfg, at(s - 10));
+    const race = createRace(track, cfg.start);
+    let before = at(s - 10);
+    const move = p => {
+      car.body.setTranslation({ ...p, y: 1 }, true);
+      race.update(before, p, cfg.dt, true, car.locate());
+      run.update(car.at, race.time, { out: null, finished: false });
+      before = p;
+    };
+    for (let i = -9; i <= 0; i++) move(at(s + i));
+    const distance = run.distance;
+    for (let i = 1; i <= 50; i++) move(at(lap / 2 - s + i));
+    assert.ok(Math.abs(run.distance - distance) < 1e-6);
+    assert.equal(race.next, 0);
+    car.reset(gates[3]);
+    assert.equal(car.at, gates[3].at);
+    car.reset();
+    assert.equal(car.at, roadDistance(track, cfg.start));
+  }
+});
+
+test('the last full wall is on a straight, as a car cannot steer while it jumps', () => {
+  const wall = jumpWalls(track, carWidth(cfg)).at(-1);
+  for (const d of [-15, 15]) assert.ok(Math.abs(at(wall.at + d).heading - at(wall.at).heading) < 1e-9);
+});
+
+test('the half wall after the second gap leaves the inside of the bend open', () => {
+  const landing = track.hazards[1].at;
+  const wall = track.walls.find(w => w.at > landing);
+  const turn = at(wall.at + 1).heading - at(wall.at).heading; // positive bends left
+  assert.ok(turn * wall.offset < 0);
 });

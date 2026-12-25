@@ -1,7 +1,7 @@
 // The evolved driver: what it senses, and the small network that turns that into
 // input for the car. No DOM here.
 import { rotate, carWidth, NO_INPUT } from './car.js';
-import { obstacleBoxes, jumpWalls, roadDistance, pointAt, lapLength, radians } from './track.js';
+import { obstacleBoxes, jumpWalls, pointAt, lapLength, radians } from './track.js';
 
 const BOOSTERS = 4;
 const OUTPUTS = 3 + BOOSTERS; // throttle, steering, rear booster, then each wheel booster in wheel order
@@ -72,14 +72,13 @@ function solids(track) {
 // rays miss, or a wall right across the road, which they mistake for a barrier.
 function jumpAhead(cfg, s) {
   const { track } = cfg;
-  const lap = lapLength(track.oval);
+  const lap = lapLength(track);
   const wrap = (d) => ((d % lap) + lap) % lap;
   return Math.min(
     Infinity,
     ...jumpWalls(track, carWidth(cfg)).map((w) => wrap(w.at - s)),
     ...track.hazards.map((h) => {
-      const start = roadDistance(track.oval, { x: h.x, z: h.z0 });
-      return wrap(s - start) < h.z1 - h.z0 ? 0 : wrap(start - s);
+      return wrap(s - h.at) < h.length ? 0 : wrap(h.at - s);
     }),
   );
 }
@@ -95,8 +94,8 @@ export function sense(car, cfg) {
   const spin = car.body.angvel();
   const about = (axis) => spin.x * axis.x + spin.y * axis.y + spin.z * axis.z;
   const heading = Math.atan2(forward.x, forward.z);
-  const s = roadDistance(track.oval, p);
-  const target = pointAt(track.oval, s + evolve.lookahead);
+  const s = car.at;
+  const target = pointAt(track, s + evolve.lookahead);
   const turn = Math.atan2(target.x - p.x, target.z - p.z) - heading;
   const hits = evolve.rayAngles.map((a) =>
     rayHit(solids(track), p, heading + radians(a), evolve.rayRange),

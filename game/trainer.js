@@ -4,7 +4,7 @@ import { createWorld, createCar, carWidth, rotate, NO_INPUT } from './car.js';
 import { createRace } from './race.js';
 import { foul } from './foul.js';
 import { createRun } from './run.js';
-import { roadDistance, lapLength, jumpWalls } from './track.js';
+import { lapLength, jumpWalls } from './track.js';
 import { sense, think } from './brain.js';
 
 /** A fresh world per round, so a driver kept from the last one repeats its run. */
@@ -12,7 +12,7 @@ export function createRound(RAPIER, cfg, genomes) {
   const { track, evolve, dt } = cfg;
   const world = createWorld(RAPIER, cfg);
   const smoothing = Math.min(1, dt * 8); // so a bump does not flicker the readout
-  const lap = lapLength(track.oval);
+  const lap = lapLength(track);
   const hurdles = jumpWalls(track, carWidth(cfg));
   let steps = 0;
 
@@ -71,10 +71,10 @@ export function createRound(RAPIER, cfg, genomes) {
     runner.accel += ((speed - runner.speed) / dt - runner.accel) * smoothing;
     runner.speed = speed;
     const out = foul(RAPIER, world, car, cfg);
-    race.update(before, p, dt, true);
-    const why = runner.run.update(p, time, { out, finished: race.finished });
+    race.update(before, p, dt, true, car.locate());
+    const why = runner.run.update(car.at, time, { out, finished: race.finished });
     runner.distance = runner.run.distance;
-    runner.jumping = Math.max(runner.jumping, jumping(car, roadDistance(track.oval, p)));
+    runner.jumping = Math.max(runner.jumping, jumping(car, car.at));
     // Average speed counts in proportion to the lap covered, or a quick crash would pay.
     const pace = (runner.distance / time) * Math.min(1, runner.distance / lap);
     runner.score = runner.distance + evolve.speedBonus * pace + evolve.jump.credit * runner.jumping;

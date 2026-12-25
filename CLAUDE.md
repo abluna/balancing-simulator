@@ -7,6 +7,22 @@ Physics: Lagrangian model of cart + lower stick + joint mass + upper stick + tan
 
 `game/` is a separate 3D booster-car game: Three.js drawing, Rapier physics. `game/car.js` is the physics (no DOM), `game/track.js` the track geometry, `game/race.js` checkpoints, timing and when to respawn, `game/input.js` key handling, `game/best.js` the saved best time, `game/view.js` the camera's placement, `game/controls.js` mouse control of it (turn, slide, zoom), `game/circuit.js` the track and scenery meshes, `game/model.js` the car model, `game/cockpit.js` the cabin and driver camera (projection checks in `test/cockpit.test.js`), `game/insight.js` the live driver panel, `game/senses.js` its sensor and network layout (tested in `test/senses.test.js`), `game/main.js` the render loop and input, `game/config.json` its tunables and track layout. An evolution strategy (separable CMA-ES) trains a neural network driver for the same car (`game/train.html`): `game/brain.js` sensors and network (one output per booster), `game/foul.js` what fails a driver at once (touching a wall or barrier, leaving the track even in the air, flipping), `game/run.js` how far a run has got and when it ends (shared by training and watching), `game/evolve.js` the search that breeds each round (the rear booster is locked until a few laps are finished), `game/trainer.js` one round of ghost cars (they touch the track, not each other) and their scores, from distance and speed (finished laps on time alone), with partial credit for nearly jumping a wall that blocks the road, `game/progress.js` saved training, `game/train.js` the training page, `game/chart.js` the geometry of its score chart, `game/readout.js` the words for what the leader is doing; settings are the `evolve` block of `game/config.json`. The first four and `trainer.js` have no drawing. Tests are in `test/car.test.js`, `test/track.test.js` (which drives a full lap), `test/view.test.js`, `test/best.test.js`, `test/brain.test.js`, `test/evolve.test.js`, `test/trainer.test.js`, `test/run.test.js`, `test/progress.test.js`, `test/chart.test.js` and `test/readout.test.js`. It shares no code with the simulator.
 
+### Figure-eight track
+
+The 14 m road runs 845.76 m around two 270° bends and through one flat junction twice.
+In `game/config.json`, checkpoints and obstacle `at` values are metres from the +z pass
+through the crossing. Positive offsets are to the driver's left. Gap distances mark the
+takeoff lip. Keep the two ramps and the gap on one straight. A car cannot steer in the
+air, so a full wall on a bend throws it off the road: prefer the straights. The five jumps are two gaps
+and three full-width walls. Nine gates include the finish.
+
+Use `pointAt` in `game/track.js` for placement and heading. The open road strips end
+at the junction square. Check scenery clearance against both roads. After each physics
+step call `car.locate()` once and share `car.at` with the race, run, network and jump
+scoring. Only a spawn may initialise position without history. The off-road check uses
+the union of both roads. The training limit is 180 simulated seconds. The network still
+uses 31 inputs and the original training key. Best laps have a separate figure-eight key.
+
 ## Tech stack
 Plain JavaScript (ES modules) + HTML canvas for the interactive sim; stdlib-only Python in `tools/` for offline tuning. The simulator has no dependencies; `game/` uses `three` and `@dimforge/rapier3d-compat`, loaded in the browser from `node_modules` through an import map. Needs JSON import attributes: Node >= 20.10 for tests, and a recent browser (Chrome 123+, Safari 17.2+, Firefox 138+). Node's built-in test runner / unittest.
 

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cfg from '../game/config.json' with { type: 'json' };
+import { roadDistance } from '../game/track.js';
 import { createRun } from '../game/run.js';
 
 const going = { out: null, finished: false };
@@ -10,7 +11,7 @@ function drive(at) {
   const run = createRun(cfg, cfg.start);
   for (let step = 1; ; step++) {
     const time = step * cfg.dt;
-    const why = run.update({ x: 0, z: at(time) }, time, going);
+    const why = run.update(roadDistance(cfg.track, { x: 0, z: at(time) }), time, going);
     if (why) return { why, time, distance: run.distance };
   }
 }
@@ -29,7 +30,7 @@ test('a car rocking to and fro is stuck, however fast it moves', () => {
 
 test('a foul outranks a finish, and its step counts for nothing', () => {
   const run = createRun(cfg, cfg.start);
-  assert.equal(run.update({ x: 0, z: 0 }, 1, { out: 'hit', finished: true }), 'hit');
+  assert.equal(run.update(roadDistance(cfg.track, { x: 0, z: 0 }), 1, { out: 'hit', finished: true }), 'hit');
   assert.equal(run.distance, 0);
-  assert.equal(createRun(cfg, cfg.start).update({ x: 0, z: 0 }, 1, { out: null, finished: true }), 'finished');
+  assert.equal(createRun(cfg, cfg.start).update(roadDistance(cfg.track, { x: 0, z: 0 }), 1, { out: null, finished: true }), 'finished');
 });

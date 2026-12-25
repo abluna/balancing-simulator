@@ -1,6 +1,6 @@
 // Car physics: a Rapier box chassis on four raycast wheels, plus five boosters.
 // Car axes: +z forward, +y up, +x the driver's left. No rendering or DOM here.
-import { obstacleBoxes, orientation, radians } from './track.js';
+import { obstacleBoxes, orientation, radians, roadDistance } from './track.js';
 
 // Wheel order, used for wheels and wheel boosters: front-left, front-right, rear-left, rear-right.
 export const WHEELS = [
@@ -104,6 +104,11 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
   const car = {
     body,
     vehicle,
+    at: cfg.track && roadDistance(cfg.track, cfg.start),
+    locate() {
+      car.at = roadDistance(cfg.track, body.translation(), car.at);
+      return car.at;
+    },
     fuel: boost.fuel,
     wheelBoost: [0, 0, 0, 0],
     rearBoost: 0,
@@ -149,6 +154,7 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
       body.setRotation(orientation(radians(spawn.heading)), true);
       body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      car.at = cfg.track && (spawn.at ?? roadDistance(cfg.track, spawn));
       car.fuel = boost.fuel;
       car.wheelBoost = [0, 0, 0, 0];
       car.rearBoost = 0;
@@ -186,7 +192,8 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
     car.wheelBoost = wheels.map((u) => u * share);
     car.rearBoost = rear * share;
 
-    // Boosters act level with the centre of mass, so the rear one does not pitch the car.
+    // Boosters act level with the centre of mass, so the rear one does not pitch the
+    // car and the side ones do not roll it.
     WHEELS.forEach(({ side, end }, i) => {
       if (car.wheelBoost[i] === 0) return;
       push({ x: side * w.x, y: c.comY, z: end * w.z }, { x: 0, y: 1, z: 0 }, boost.wheelThrust * car.wheelBoost[i]);

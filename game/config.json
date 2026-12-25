@@ -7,34 +7,27 @@
   "track": {
     "width": 14,
     "offRoadBelow": 1.2,
-    "oval": { "x": 30, "z0": -20, "z1": 100, "radius": 30, "bendSegments": 16 },
+    "radius": 63, "crossingZ": 20, "bendSegments": 60,
     "barrier": { "height": 1, "thickness": 0.5 },
     "rampThickness": 0.4,
-    "ramps": [
-      { "x": 0, "width": 13.5, "z0": 25, "z1": 35, "y0": 0, "y1": 2 },
-      { "x": 0, "width": 13.5, "z0": 43, "z1": 53, "y0": 2, "y1": 0 }
+    "hazards": [
+      { "at": 30, "length": 8, "below": 1.2, "ramp": 10, "height": 2 },
+      { "at": 453, "length": 12, "below": 1.2, "ramp": 10, "height": 2 }
     ],
     "walls": [
-      { "x": 60, "z": 55, "width": 13.5, "height": 1.2, "depth": 0.6 },
-      { "x": 56.5, "z": 5, "width": 7, "height": 2, "depth": 0.6 },
-      { "x": 63.5, "z": -13, "width": 7, "height": 2, "depth": 0.6 },
-      { "x": -3.5, "z": 86, "width": 7, "height": 2, "depth": 0.6 },
-      { "x": 8.8, "z": -41.2, "width": 3, "height": 2, "depth": 3 },
-      { "x": 63.5, "z": 84, "width": 7, "height": 2, "depth": 0.6 },
-      { "x": 55.3, "z": -41.2, "width": 3, "height": 2, "depth": 3 },
-      { "x": -3.8, "z": -17, "width": 3, "height": 2, "depth": 3 },
-      { "x": 4, "z": 12, "width": 3, "height": 2, "depth": 3 }
+      { "at": 90, "width": 14, "height": 1, "depth": 0.6 },
+      { "at": 123, "offset": -3.5, "width": 7, "height": 2, "depth": 0.6 },
+      { "at": 181, "offset": 1, "width": 3, "height": 2, "depth": 3 },
+      { "at": 245, "offset": 3.5, "width": 7, "height": 2, "depth": 0.6 },
+      { "at": 315, "offset": -2, "width": 3, "height": 2, "depth": 3 },
+      { "at": 390, "width": 14, "height": 1.2, "depth": 0.6 },
+      { "at": 536, "offset": 3.5, "width": 7, "height": 2, "depth": 0.6 },
+      { "at": 597, "offset": 2, "width": 3, "height": 2, "depth": 3 },
+      { "at": 738, "offset": 0, "width": 3, "height": 2, "depth": 3 },
+      { "at": 798, "width": 14, "height": 1.5, "depth": 0.6 },
+      { "at": 832, "offset": 4, "width": 3, "height": 2, "depth": 3 }
     ],
-    "hazards": [
-      { "x": 0, "width": 14, "z0": 35, "z1": 43, "below": 1.2 }
-    ],
-    "checkpoints": [
-      { "x": 0, "z": 70, "heading": 0 },
-      { "x": 30, "z": 130, "heading": 90 },
-      { "x": 60, "z": 25, "heading": 180 },
-      { "x": 30, "z": -50, "heading": 270 },
-      { "x": 0, "z": 0, "heading": 0 }
-    ]
+    "checkpoints": [11, 55, 207, 350, 437, 565, 630, 770, 826]
   },
   "chassis": {
     "mass": 600,
@@ -78,18 +71,18 @@
   },
   "render": {
     "pixelRatioLimit": 1.5,
-    "sun": [105, 115, -74],
+    "sun": [155, 190, -110],
     "sunIntensity": 2.35,
     "skyIntensity": 1.55,
     "shadowSize": 2048,
-    "shadowExtent": 155,
+    "shadowExtent": 215,
     "seed": 284,
     "grassTile": 110,
     "asphaltTile": 24,
     "treeClusters": 155,
     "treesPerCluster": 9,
     "treeHeight": [4, 10],
-    "clearance": 17,
+    "forestSize": 430, "clearance": 17,
     "gateHeight": 6,
     "paint": "#ff3914",
     "rearJetLength": 3.6,
@@ -97,7 +90,7 @@
     "flicker": 0.22
   },
   "camera": {
-    "elevation": 50, "fov": 40, "margin": 1.15,
+    "near": 5, "elevation": 58, "bearing": 45, "fov": 40, "margin": 1.15,
     "dragSpeed": 0.3, "minElevation": 15, "maxElevation": 89,
     "zoomSpeed": 0.0015, "minZoom": 0.8, "maxZoom": 12
   },
@@ -107,10 +100,10 @@
   },
   "insight": { "hz": 15, "inputLines": 24, "outputLines": 14 },
   "evolve": {
-    "population": 40, "hidden": 10, "seed": 2, "sigma": 0.5,
+    "population": 100, "hidden": 10, "seed": 2, "sigma": 0.5,
     "decideEvery": 4, "boosterGain": 3, "boosterTrim": 0.3, "rearReserve": 0.5, "rearAfterLaps": 5,
     "jump": { "credit": 60, "within": 18, "past": 2.3, "thrustShare": 0.3, "restHeight": 0.78, "clearance": 0.15 },
-    "maxSeconds": 90, "stallSeconds": 4, "stallDistance": 1, "finishBonus": 500, "timeBonus": 10, "speedBonus": 1.5,
+    "maxSeconds": 180, "stallSeconds": 4, "stallDistance": 1, "finishBonus": 500, "timeBonus": 10, "speedBonus": 1.5,
     "rayAngles": [-90, -60, -35, -15, 0, 15, 35, 60, 90], "rayRange": 40, "lookahead": 20,
     "speeds": [1, 2, 5], "faintOpacity": 0.1,
     "maxChunk": 20, "marker": { "size": 1.6, "height": 5 }

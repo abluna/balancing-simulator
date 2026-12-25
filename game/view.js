@@ -41,12 +41,11 @@ export function pan(view, dx, dy, shot, height, points) {
 
 /**
  * The camera looks down at `elevation` degrees, turned `yaw` degrees from its
- * starting side: a wide window starts looking along +x, so the oval's long side
- * runs across the screen, and a tall one along +z. `margin` above 1 leaves room
- * around the edge.
+ * starting side. The bearing aligns the long axis with the longer window edge.
+ * A margin above 1 leaves room around the track.
  */
-export function fitCamera(points, { elevation, fov, margin, yaw = 0, zoom = 1, panX = 0, panZ = 0 }, aspect) {
-  const turn = radians(yaw + (aspect >= 1 ? 90 : 0));
+export function fitCamera(points, { elevation, fov, margin, yaw = 0, bearing = 0, zoom = 1, panX = 0, panZ = 0 }, aspect) {
+  const turn = radians(yaw + bearing + (aspect >= 1 ? 90 : 0));
   const flat = { x: Math.sin(turn), z: Math.cos(turn) };
   const [sin, cos] = [Math.sin(radians(elevation)), Math.cos(radians(elevation))];
   const forward = { x: flat.x * cos, y: -sin, z: flat.z * cos };

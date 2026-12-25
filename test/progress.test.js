@@ -18,7 +18,7 @@ const assertFresh = (state) => {
   assert.equal(state.round, 1);
   assert.equal(state.best, null);
   assert.deepEqual(state.history, []);
-  assert.equal(state.genomes.length, 40);
+  assert.equal(state.genomes.length, cfg.evolve.population);
   assert.ok(state.genomes.every((g) => g.length === genomeLength(cfg)));
 };
 

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from './config.json' with { type: 'json' };
-import { roadEdges } from './track.js';
+import { outline } from './track.js';
 import { controlCamera } from './controls.js';
 import { formatTime } from './race.js';
 import { draw, advance, createDrivers } from './evolve.js';
@@ -28,11 +28,10 @@ async function main() {
   document.body.prepend(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(cfg.camera.fov, 1, 1, 2000);
+  const camera = new THREE.PerspectiveCamera(cfg.camera.fov, 1, cfg.camera.near, 2000);
   const { sun } = buildCircuit(scene);
-  const outline = roadEdges(cfg.track).flat().map(({ x, z }) => ({ x, y: 0, z }));
 
-  const aim = controlCamera(renderer.domElement, camera, sun, outline, cfg);
+  const aim = controlCamera(renderer.domElement, camera, sun, outline(cfg.track), cfg);
 
   function resize() {
     renderer.setSize(innerWidth, innerHeight);
@@ -168,7 +167,7 @@ async function main() {
   drawChart();
 
   const WHY = { hit: 'touched a wall', off: 'left the track', flipped: 'flipped over', stalled: 'stuck', timeout: 'out of time', finished: 'finished' };
-  const boosters = [...el('boosters').querySelectorAll('.booster')]; // wheel order, then rear
+  const boosters = [...el('boosters').querySelectorAll('.booster')]; // under the wheels, rear, then beside the wheels
   const TURNS = { left: '⬅ Turning left', right: 'Turning right ➡', straight: '⬆ Going straight' };
   const PACES = { 'speeding up': '▲ Speeding up', 'slowing down': '▼ Slowing down', steady: '● Steady speed' };
   function showControls({ input, stopped, accel, car }) {

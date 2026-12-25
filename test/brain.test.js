@@ -4,12 +4,16 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, NO_INPUT } from '../game/car.js';
 import { createRace } from '../game/race.js';
-import { obstacleBoxes } from '../game/track.js';
+import { obstacleBoxes, pointAt, radians } from '../game/track.js';
 import { rayHit, inputCount, genomeLength, sense, think, coordinate, rearWeights } from '../game/brain.js';
 
 before(() => RAPIER.init());
 
 const boxes = obstacleBoxes(cfg.track);
+const at = (s, offset) => pointAt(cfg.track, s, offset);
+const wall = at(123, -3.5);
+const approach = { x: wall.x - 14 * Math.sin(radians(wall.heading)),
+  z: wall.z - 14 * Math.cos(radians(wall.heading)), heading: wall.heading };
 
 function settled(spawn) {
   const world = createWorld(RAPIER, cfg);
@@ -23,8 +27,8 @@ function settled(spawn) {
 }
 
 test('a ray reports the wall ahead', () => {
-  const d = rayHit(boxes, { x: -3.5, z: 72 }, 0, 40).distance;
-  assert.ok(Math.abs(d - 13.7) < 1e-6, `${d}`); // wall face at z 86 - 0.3
+  const d = rayHit(boxes, approach, radians(wall.heading), 40).distance;
+  assert.ok(Math.abs(d - 13.7) < 1e-6, `${d}`);
 });
 
 test('a ray finds the barrier to the side, and nothing beyond its range', () => {
@@ -59,15 +63,15 @@ test('the car senses its road', () => {
   assert.ok(inputs.every((v) => Number.isFinite(v) && Math.abs(v) <= 1.5), `${inputs}`);
   assert.equal(inputs[9], 0, 'nothing to jump in range');
   assert.ok(inputs[13] > 0.9, 'the road runs straight ahead');
-  const atGap = sense(settled({ x: 0, z: 39, heading: 0 }), cfg, race);
+  const atGap = sense(settled({ x: 0, z: 54, heading: 0 }), cfg, race);
   assert.equal(atGap[9], 1);
 });
 
 test('a ray reports how tall the thing it hits is', () => {
-  const tall = rayHit(boxes, { x: -3.5, z: 72 }, 0, 40);
+  const tall = rayHit(boxes, approach, radians(wall.heading), 40);
   assert.equal(tall.top, 2);
   assert.ok(Math.abs(tall.distance - 13.7) < 1e-6);
-  assert.equal(rayHit(boxes, { x: 60, z: 70 }, Math.PI, 40).top, 1.2, 'the wall to jump');
+  assert.equal(rayHit(boxes, at(375), -Math.PI / 2, 40).top, 1.2, 'the wall to jump');
   assert.equal(rayHit(boxes, { x: 0, z: 10 }, Math.PI / 2, 40).top, 1, 'a barrier');
   assert.deepEqual(rayHit(boxes, { x: 0, z: 0 }, 0, 10), { distance: 10, top: 0 });
 });
@@ -85,16 +89,16 @@ test('the driver feels its height, and whether it is rising', () => {
 });
 
 test('each ray carries the height of what it sees', () => {
-  const inputs = sense(settled({ x: -3.5, z: 72, heading: 0 }), cfg);
+  const inputs = sense(settled(approach), cfg);
   const ahead = cfg.evolve.rayAngles.indexOf(0);
   assert.equal(inputs[22 + ahead], 1, 'a 2 m wall');
 });
 
 test('the driver knows how near a wall it must jump is', () => {
-  const at = (z) => sense(settled({ x: 60, z, heading: 180 }), cfg)[9];
-  assert.ok(Math.abs(at(75) - 0.5) < 0.02, `${at(75)}`); // 20 of 40 m away
-  assert.equal(at(99), 0, 'too far off');
-  assert.equal(sense(settled({ x: -3.5, z: 72, heading: 0 }), cfg)[9], 0, 'a half wall can be passed');
+  const jump = (d) => sense(settled(at(390 - d)), cfg)[9];
+  assert.ok(Math.abs(jump(20) - 0.5) < 0.02, `${jump(20)}`); // 20 of 40 m away
+  assert.equal(jump(44), 0, 'too far off');
+  assert.equal(sense(settled(approach), cfg)[9], 0, 'a half wall can be passed');
 });
 
 test('the driver feels which way it is tilted and turning over', () => {

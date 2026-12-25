@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from './config.json' with { type: 'json' };
 import { createWorld, createCar, NO_INPUT } from './car.js';
-import { roadEdges } from './track.js';
+import { outline } from './track.js';
 import { controlCamera } from './controls.js';
 import { createBest } from './best.js';
 import { createRace, needsRespawn, formatTime } from './race.js';
@@ -33,7 +33,7 @@ async function main() {
   let decision = NO_INPUT; // what the driver is holding
   let run; // the watched run's progress
   const race = createRace(cfg.track, cfg.start);
-  const best = createBest(() => localStorage, 'booster-car-best-oval-2');
+  const best = createBest(() => localStorage, 'booster-car-best-eight-1');
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, cfg.render.pixelRatioLimit));
@@ -41,9 +41,8 @@ async function main() {
   document.body.prepend(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(cfg.camera.fov, 1, 1, 2000);
+  const camera = new THREE.PerspectiveCamera(cfg.camera.fov, 1, cfg.camera.near, 2000);
   const { gates, sun } = buildCircuit(scene);
-  const outline = roadEdges(cfg.track).flat().map(({ x, z }) => ({ x, y: 0, z }));
   const { group, wheels, wheelFlames, rearFlame } = buildCarModel();
   const cabin = buildCockpit();
   cabin.root.visible = false;
@@ -76,7 +75,7 @@ async function main() {
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
-  const aim = controlCamera(renderer.domElement, camera, sun, outline, cfg);
+  const aim = controlCamera(renderer.domElement, camera, sun, outline(cfg.track), cfg);
 
   function resize() {
     renderer.setSize(innerWidth, innerHeight);
@@ -143,7 +142,7 @@ async function main() {
   // The watched run starts over when it ends: finished, crashed or stuck.
   function judge() {
     const out = foul(RAPIER, world, car, cfg);
-    const why = run.update(car.body.translation(), ticks * cfg.dt, { out, finished: race.finished });
+    const why = run.update(car.at, ticks * cfg.dt, { out, finished: race.finished });
     if (why === 'finished') {
       const lap = race.time;
       restart();
@@ -165,8 +164,9 @@ async function main() {
     car.update(input);
     world.step();
     const after = car.body.translation();
+    car.locate();
     const wasFinished = race.finished;
-    race.update(before, after, cfg.dt, watching || input.throttle !== 0 || input.jump || input.rear);
+    race.update(before, after, cfg.dt, watching || input.throttle !== 0 || input.jump || input.rear, car.at);
     if (watching) return judge(); // its laps never count as the player's
     if (race.finished && !wasFinished) finish();
     if (needsRespawn(cfg, after)) respawn();
