@@ -61,6 +61,7 @@ jobs:
         env:
           REVIEW: ${{ steps.claude.outputs.structured_output }}
           REPORT: ${{ runner.temp }}/review.md
+          LOG: ${{ runner.temp }}/claude-execution-output.json
         run: bash .github/review-gate.sh
 
       - name: Post the review on the pull request
