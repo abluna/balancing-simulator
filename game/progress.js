@@ -1,19 +1,23 @@
 // Training progress, kept in storage when the browser allows it. Like the best
 // lap, training must carry on if storage is blocked, full or holds nonsense.
-import { genomeLength } from './brain.js';
-import { seeded, createPopulation } from './evolve.js';
+import { genomeLength, inputCount } from './brain.js';
+import { freshSearch, createDrivers } from './evolve.js';
 
-const KEY = 'booster-car-drivers';
+const KEY = 'booster-car-drivers-2';
 
 export function createProgress(getStorage, cfg) {
   const { evolve } = cfg;
-  const shape = JSON.stringify([evolve.hidden, evolve.rayAngles]);
-  const track = JSON.stringify(cfg.track);
   const length = genomeLength(cfg);
+  const shape = JSON.stringify([inputCount(cfg), length, evolve.rayAngles]);
+  const { finishBonus, timeBonus, speedBonus, jump } = evolve;
+  const track = JSON.stringify([cfg.track, finishBonus, timeBonus, speedBonus, jump]);
   const fits = (genome) => Array.isArray(genome) && genome.length === length && genome.every(Number.isFinite);
-  const fresh = () => ({
+  const works = (s) => ['mean', 'variance', 'drift', 'trail'].every((k) => fits(s[k])) && s.sigma > 0;
+  // The drivers follow from the search and the round, so they are not stored.
+  const withDrivers = (state) => ({ ...state, genomes: createDrivers(state.search, state.round, cfg) });
+  const fresh = () => withDrivers({
     round: 1, // the round about to be driven
-    genomes: createPopulation(seeded(evolve.seed), evolve.population, length),
+    search: freshSearch(cfg), // what training has learnt so far
     best: null, // { genome, score, distance, lapTime }
     history: [], // { round, score } of each finished round's leader
   });
@@ -22,21 +26,21 @@ export function createProgress(getStorage, cfg) {
     load() {
       try {
         const saved = JSON.parse(getStorage().getItem(KEY));
-        const { round, genomes, best } = saved;
-        if (saved.shape !== shape || !genomes.length || !genomes.every(fits)) return fresh();
-        // A score earned on another track says nothing about this one.
+        const { round, search, best } = saved;
+        if (saved.shape !== shape || !Number.isInteger(round) || !works(search)) return fresh();
+        // A score from another track, or scored another way, says nothing here.
         const sameTrack = saved.track === track;
         const keep = sameTrack && best && fits(best.genome);
         const rounds = sameTrack && Array.isArray(saved.history) ? saved.history : [];
         const history = rounds.filter((h) => Number.isFinite(h?.round) && Number.isFinite(h?.score));
-        return { round, genomes, best: keep ? best : null, history };
+        return withDrivers({ round, search, best: keep ? best : null, history });
       } catch {
         return fresh();
       }
     },
-    save(state) {
+    save({ round, search, best, history }) {
       try {
-        getStorage().setItem(KEY, JSON.stringify({ shape, track, ...state }));
+        getStorage().setItem(KEY, JSON.stringify({ shape, track, round, search, best, history }));
       } catch {
         // Kept for this visit only.
       }

@@ -19,6 +19,9 @@ export const NO_INPUT = Object.freeze({
   rear: false,
 });
 
+/** Overall width, over the wheels. */
+export const carWidth = ({ wheels }) => 2 * wheels.x + wheels.width;
+
 export function createWorld(RAPIER, cfg) {
   const world = new RAPIER.World({ x: 0, y: -cfg.gravity, z: 0 });
   world.timestep = cfg.dt;
@@ -39,8 +42,9 @@ export function createWorld(RAPIER, cfg) {
   return world;
 }
 
-/** Throttle (0..1) of each wheel booster. */
+/** Throttle (0..1) of each wheel booster. `input.wheels`, if given, sets each one directly. */
 export function wheelThrottles(input, tilt) {
+  if (input.wheels) return input.wheels;
   return WHEELS.map(({ side, end }) => {
     // Positive means this booster lifts the side of the car that should rise.
     const want = input.pitch * -end + input.roll * side;

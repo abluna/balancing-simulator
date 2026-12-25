@@ -1,17 +1,20 @@
 // The evolved driver: what it senses, and the small network that turns that into
 // input for the car. No DOM here.
-import { rotate, NO_INPUT } from './car.js';
-import { obstacleBoxes, roadDistance, pointAt, lapLength, radians } from './track.js';
+import { rotate, carWidth, NO_INPUT } from './car.js';
+import { obstacleBoxes, jumpWalls, roadDistance, pointAt, lapLength, radians } from './track.js';
 
-const OUTPUTS = 3;
+const BOOSTERS = 4;
+const OUTPUTS = 2 + BOOSTERS; // throttle, steering, then each wheel booster in wheel order
 // What reads as 1 for each sense.
 const SIDEWAYS_SCALE = 10; // m/s
 const CLIMB_SCALE = 10; // m/s
 const HEIGHT_SCALE = 3; // m the car is above the ground
+const TILT_SCALE = 0.5; // climb of the nose or left side, as a sine
+const SPIN_SCALE = 2; // rad/s
 const TOP_SCALE = 2; // m tall, the highest wall
 
-// Each ray gives a distance and a height; nine senses are about the car itself.
-export const inputCount = ({ evolve }) => evolve.rayAngles.length * 2 + 9;
+// Each ray gives a distance and a height; 13 senses are about the car itself.
+export const inputCount = ({ evolve }) => evolve.rayAngles.length * 2 + 13;
 
 export const genomeLength = (cfg) =>
   (inputCount(cfg) + 1) * cfg.evolve.hidden + (cfg.evolve.hidden + 1) * OUTPUTS;
@@ -25,12 +28,13 @@ export function rayHit(boxes, origin, heading, range) {
   const dz = Math.cos(heading);
   let nearest = range;
   let top = 0;
-  for (const { center, half, yaw } of boxes) {
-    // The ray in the box's own frame.
-    const sin = Math.sin(yaw);
-    const cos = Math.cos(yaw);
+  for (const { center, half, sin, cos, reach } of boxes) {
     const ox = origin.x - center.x;
     const oz = origin.z - center.z;
+    // Most boxes are nowhere near the ray.
+    const away = -(ox * dx + oz * dz);
+    if (away < -reach || away - reach > nearest || Math.abs(ox * dz - oz * dx) > reach) continue;
+    // The ray in the box's own frame.
     let enter = 0;
     let leave = nearest;
     for (const [from, along, size] of [
@@ -61,12 +65,15 @@ function solids(track) {
   return seen.get(track);
 }
 
-// The gap is a hole, which rays miss: metres along the road to the next one.
-function gapAhead(track, s) {
+// Metres along the road to the next thing that can only be jumped: a gap, which
+// rays miss, or a wall right across the road, which they mistake for a barrier.
+function jumpAhead(cfg, s) {
+  const { track } = cfg;
   const lap = lapLength(track.oval);
   const wrap = (d) => ((d % lap) + lap) % lap;
   return Math.min(
     Infinity,
+    ...jumpWalls(track, carWidth(cfg)).map((w) => wrap(w.at - s)),
     ...track.hazards.map((h) => {
       const start = roadDistance(track.oval, { x: h.x, z: h.z0 });
       return wrap(s - start) < h.z1 - h.z0 ? 0 : wrap(start - s);
@@ -82,6 +89,8 @@ export function sense(car, cfg) {
   const forward = rotate(q, { x: 0, y: 0, z: 1 });
   const left = rotate(q, { x: 1, y: 0, z: 0 });
   const v = car.body.linvel();
+  const spin = car.body.angvel();
+  const about = (axis) => spin.x * axis.x + spin.y * axis.y + spin.z * axis.z;
   const heading = Math.atan2(forward.x, forward.z);
   const s = roadDistance(track.oval, p);
   const target = pointAt(track.oval, s + evolve.lookahead);
@@ -91,7 +100,7 @@ export function sense(car, cfg) {
   );
   return [
     ...hits.map((h) => h.distance / evolve.rayRange),
-    Math.min(1, gapAhead(track, s) / evolve.rayRange),
+    1 - Math.min(1, jumpAhead(cfg, s) / evolve.rayRange),
     car.speed() / drive.maxSpeed,
     (v.x * left.x + v.y * left.y + v.z * left.z) / SIDEWAYS_SCALE,
     Math.sin(turn),
@@ -100,6 +109,10 @@ export function sense(car, cfg) {
     car.fuel / boost.fuel,
     p.y / HEIGHT_SCALE,
     v.y / CLIMB_SCALE,
+    forward.y / TILT_SCALE,
+    left.y / TILT_SCALE,
+    about(left) / SPIN_SCALE,
+    about(forward) / SPIN_SCALE,
     ...hits.map((h) => h.top / TOP_SCALE),
   ];
 }
@@ -113,11 +126,36 @@ export function think(genome, inputs, cfg) {
       for (const v of values) sum += v * genome[k++];
       return Math.tanh(sum + genome[k++]);
     });
-  const [throttle, steer, jump] = layer(layer(inputs, cfg.evolve.hidden), OUTPUTS);
+  const [throttle, steer, ...lift] = layer(layer(inputs, cfg.evolve.hidden), OUTPUTS);
   return {
     ...NO_INPUT,
     throttle: throttle > 0.3 ? 1 : throttle < -0.3 ? -1 : 0,
     steer,
-    jump: jump > 0.5,
+    wheels: lift.map((u) => Math.min(1, Math.max(0, u * cfg.evolve.boosterGain))),
   };
+}
+
+/**
+ * Lifting off takes all four boosters at once, which separate random changes
+ * hardly ever hit on. So the search varies them mostly together, with smaller
+ * front-rear, left-right and diagonal trims; this turns that into the network's
+ * own weights for each booster.
+ */
+export function coordinate(point, { evolve }) {
+  const size = evolve.hidden + 1;
+  const first = point.length - BOOSTERS * size;
+  const t = evolve.boosterTrim;
+  const mix = [
+    [1, t, t, t],
+    [1, t, -t, -t],
+    [1, -t, t, -t],
+    [1, -t, -t, t],
+  ];
+  const genome = [...point];
+  for (let i = 0; i < size; i++) {
+    mix.forEach((row, booster) => {
+      genome[first + booster * size + i] = row.reduce((sum, m, k) => sum + m * point[first + k * size + i], 0);
+    });
+  }
+  return genome;
 }

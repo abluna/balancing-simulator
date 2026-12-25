@@ -35,7 +35,9 @@ function trained(storage, config = cfg) {
 test('saved progress is loaded back', () => {
   const store = memory();
   const state = trained(store.get);
-  assert.deepEqual(createProgress(store.get, cfg).load(), state);
+  const loaded = createProgress(store.get, cfg).load();
+  assert.deepEqual(loaded, { ...state, genomes: loaded.genomes });
+  assert.deepEqual(createProgress(store.get, cfg).load(), loaded, 'with the same drivers each time');
 });
 
 test('start over forgets it', () => {
@@ -46,9 +48,9 @@ test('start over forgets it', () => {
 });
 
 test('corrupt or half-written progress starts fresh', () => {
-  for (const text of ['not json', '{}', 'null', '{"round":3,"genomes":[[1,2]]}']) {
+  for (const text of ['not json', '{}', 'null', '{"round":3,"search":{"mean":[1,2]}}']) {
     const store = memory();
-    store.get().setItem('booster-car-drivers', text);
+    store.get().setItem('booster-car-drivers-2', text);
     assertFresh(createProgress(store.get, cfg).load());
   }
 });
@@ -79,7 +81,7 @@ test('an edited track keeps the drivers but not the best', () => {
   const config = { ...cfg, track: { ...cfg.track, width: 15 } };
   const state = createProgress(store.get, config).load();
   assert.equal(state.round, 12);
-  assert.deepEqual(state.genomes, saved.genomes);
+  assert.deepEqual(state.search, saved.search);
   assert.equal(state.best, null);
   assert.deepEqual(state.history, [], 'old scores are from the old track');
 });
@@ -87,11 +89,20 @@ test('an edited track keeps the drivers but not the best', () => {
 test('progress saved before there was a chart keeps training', () => {
   const store = memory();
   trained(store.get);
-  const old = JSON.parse(store.items.get('booster-car-drivers'));
+  const old = JSON.parse(store.items.get('booster-car-drivers-2'));
   delete old.history;
-  store.items.set('booster-car-drivers', JSON.stringify(old));
+  store.items.set('booster-car-drivers-2', JSON.stringify(old));
   const state = createProgress(store.get, cfg).load();
   assert.equal(state.round, 12);
   assert.equal(state.best.score, 300);
   assert.deepEqual(state.history, []);
+});
+
+test('changed scoring keeps the drivers but not the best', () => {
+  const store = memory();
+  const saved = trained(store.get);
+  const config = { ...cfg, evolve: { ...cfg.evolve, speedBonus: cfg.evolve.speedBonus + 1 } };
+  const state = createProgress(store.get, config).load();
+  assert.deepEqual(state.search, saved.search);
+  assert.equal(state.best, null);
 });

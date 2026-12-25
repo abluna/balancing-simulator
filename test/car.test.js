@@ -143,3 +143,8 @@ test('driving keys take the wheel from the evolved driver, Shift alone does not'
   assert.ok(!takesWheel('ShiftLeft'));
   assert.ok(!takesWheel('ShiftRight'));
 });
+
+test('each wheel booster can be given its own throttle', () => {
+  const wheels = [0.2, 0, 1, 0.7];
+  assert.deepEqual(wheelThrottles({ ...NO_INPUT, wheels }, 0.25), wheels);
+});

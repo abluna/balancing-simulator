@@ -98,9 +98,10 @@
     "zoomSpeed": 0.0015, "minZoom": 0.8, "maxZoom": 12
   },
   "evolve": {
-    "population": 40, "hidden": 10, "seed": 2,
-    "elites": 4, "tournament": 4, "mutationRate": 0.1, "mutationSigma": 0.4,
-    "maxSeconds": 90, "stallSeconds": 4, "stallDistance": 1, "finishBonus": 500, "timeBonus": 10,
+    "population": 40, "hidden": 10, "seed": 3000, "sigma": 0.5,
+    "decideEvery": 4, "boosterGain": 3, "boosterTrim": 0.3,
+    "jump": { "credit": 60, "within": 18, "past": 2.3, "thrustShare": 0.3, "restHeight": 0.78, "clearance": 0.15 },
+    "maxSeconds": 90, "stallSeconds": 4, "stallDistance": 1, "finishBonus": 500, "timeBonus": 10, "speedBonus": 1.5,
     "rayAngles": [-90, -60, -35, -15, 0, 15, 35, 60, 90], "rayRange": 40, "lookahead": 20,
     "speeds": [1, 2, 5], "faintOpacity": 0.1,
     "maxChunk": 20, "marker": { "size": 1.6, "height": 5 }

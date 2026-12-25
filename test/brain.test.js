@@ -5,7 +5,7 @@ import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, NO_INPUT } from '../game/car.js';
 import { createRace } from '../game/race.js';
 import { obstacleBoxes } from '../game/track.js';
-import { rayDistance, rayHit, inputCount, genomeLength, sense, think } from '../game/brain.js';
+import { rayDistance, rayHit, inputCount, genomeLength, sense, think, coordinate } from '../game/brain.js';
 
 before(() => RAPIER.init());
 
@@ -33,33 +33,33 @@ test('a ray finds the barrier to the side, and nothing beyond its range', () => 
 });
 
 test('the network is sized from the config', () => {
-  assert.equal(inputCount(cfg), 27);
-  assert.equal(genomeLength(cfg), 313);
+  assert.equal(inputCount(cfg), 31);
+  assert.equal(genomeLength(cfg), 386);
 });
 
 test('a genome of zeroes does nothing', () => {
   const genome = new Array(genomeLength(cfg)).fill(0);
-  assert.deepEqual(think(genome, new Array(inputCount(cfg)).fill(1), cfg), { ...NO_INPUT });
+  assert.deepEqual(think(genome, new Array(inputCount(cfg)).fill(1), cfg), { ...NO_INPUT, wheels: [0, 0, 0, 0] });
 });
 
 test('output biases press the pedals', () => {
   const genome = new Array(genomeLength(cfg)).fill(0);
-  for (const i of [290, 301, 312]) genome[i] = 5;
+  for (const i of [330, 341, 352, 385]) genome[i] = 5;
   const out = think(genome, new Array(inputCount(cfg)).fill(0), cfg);
   assert.equal(out.throttle, 1);
   assert.ok(out.steer > 0.99);
-  assert.equal(out.jump, true);
+  assert.deepEqual(out.wheels, [1, 0, 0, 1], 'each booster has its own output');
 });
 
 test('the car senses its road', () => {
   const race = createRace(cfg.track, cfg.start);
   const inputs = sense(settled(cfg.start), cfg, race);
-  assert.equal(inputs.length, 27);
+  assert.equal(inputs.length, 31);
   assert.ok(inputs.every((v) => Number.isFinite(v) && Math.abs(v) <= 1.5), `${inputs}`);
-  assert.equal(inputs[9], 1, 'the gap is out of range');
+  assert.equal(inputs[9], 0, 'nothing to jump in range');
   assert.ok(inputs[13] > 0.9, 'the road runs straight ahead');
   const atGap = sense(settled({ x: 0, z: 39, heading: 0 }), cfg, race);
-  assert.equal(atGap[9], 0);
+  assert.equal(atGap[9], 1);
 });
 
 test('a ray reports how tall the thing it hits is', () => {
@@ -86,5 +86,38 @@ test('the driver feels its height, and whether it is rising', () => {
 test('each ray carries the height of what it sees', () => {
   const inputs = sense(settled({ x: -3.5, z: 72, heading: 0 }), cfg);
   const ahead = cfg.evolve.rayAngles.indexOf(0);
-  assert.equal(inputs[18 + ahead], 1, 'a 2 m wall');
+  assert.equal(inputs[22 + ahead], 1, 'a 2 m wall');
+});
+
+test('the driver knows how near a wall it must jump is', () => {
+  const at = (z) => sense(settled({ x: 60, z, heading: 180 }), cfg)[9];
+  assert.ok(Math.abs(at(75) - 0.5) < 0.02, `${at(75)}`); // 20 of 40 m away
+  assert.equal(at(99), 0, 'too far off');
+  assert.equal(sense(settled({ x: -3.5, z: 72, heading: 0 }), cfg)[9], 0, 'a half wall can be passed');
+});
+
+test('the driver feels which way it is tilted and turning over', () => {
+  const car = settled(cfg.start);
+  assert.ok(sense(car, cfg).slice(18, 22).every((v) => Math.abs(v) < 0.05));
+  car.body.setRotation({ x: Math.sin(-0.1), y: 0, z: 0, w: Math.cos(0.1) }, true); // nose up
+  car.body.setAngvel({ x: -1, y: 0, z: 0 }, true);
+  const tipped = sense(car, cfg);
+  assert.ok(tipped[18] > 0.3, `${tipped[18]}`);
+  assert.ok(Math.abs(tipped[19]) < 1e-6);
+  assert.ok(Math.abs(tipped[20] + 0.5) < 1e-6);
+});
+
+test('the search moves the boosters together, and can still set each alone', () => {
+  const n = genomeLength(cfg);
+  const biases = [352, 363, 374, 385];
+  const from = (values) => {
+    const point = new Array(n).fill(0);
+    biases.forEach((i, k) => (point[i] = values[k]));
+    const genome = coordinate(point, cfg);
+    return biases.map((i) => genome[i]);
+  };
+  assert.deepEqual(from([1, 0, 0, 0]), [1, 1, 1, 1]);
+  const t = 1 / cfg.evolve.boosterTrim;
+  const alone = from([0.25, 0.25 * t, 0.25 * t, 0.25 * t]);
+  [1, 0, 0, 0].forEach((want, i) => assert.ok(Math.abs(alone[i] - want) < 1e-9, `${alone}`));
 });

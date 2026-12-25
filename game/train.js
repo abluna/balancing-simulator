@@ -5,7 +5,7 @@ import cfg from './config.json' with { type: 'json' };
 import { roadEdges } from './track.js';
 import { controlCamera } from './controls.js';
 import { formatTime } from './race.js';
-import { seeded, nextGeneration } from './evolve.js';
+import { draw, learn, createDrivers } from './evolve.js';
 import { createRound } from './trainer.js';
 import { createProgress } from './progress.js';
 import { plot, nearest } from './chart.js';
@@ -102,8 +102,9 @@ async function main() {
     if (!state.best || score > state.best.score) state.best = { genome, score, distance, lapTime };
     const scores = round.runners.map((r) => r.score);
     state.history.push({ round: state.round, score });
-    state.genomes = nextGeneration(seeded(evolve.seed + state.round), state.genomes, scores, evolve);
+    state.search = learn(state.search, draw(state.search, state.round, evolve), scores);
     state.round++;
+    state.genomes = createDrivers(state.search, state.round, cfg);
     progress.save(state);
     drawChart();
     round.free();
@@ -180,7 +181,11 @@ async function main() {
   const PACES = { 'speeding up': '▲ Speeding up', 'slowing down': '▼ Slowing down', steady: '● Steady speed' };
   function showControls({ input, stopped, accel, car }) {
     const firing = [...car.wheelBoost, car.rearBoost].map((u) => u > 0);
-    boosters.forEach((shape, i) => shape.classList.toggle('on', firing[i]));
+    boosters.forEach((shape, i) => {
+      shape.classList.toggle('on', firing[i]);
+      // Brighter for more throttle.
+      shape.style.fillOpacity = firing[i] ? 0.25 + 0.75 * [...car.wheelBoost, car.rearBoost][i] : 1;
+    });
     const count = firing.filter(Boolean).length;
     el('firing').textContent = count === 0 ? 'No boosters firing' : `${count} of 5 boosters firing`;
     const { turn, pace } = motion(input, accel);
@@ -188,7 +193,6 @@ async function main() {
     el('pace').textContent = PACES[pace];
     el('forward').classList.toggle('on', input.throttle > 0);
     el('back').classList.toggle('on', input.throttle < 0);
-    el('jump').classList.toggle('on', input.jump);
     // Positive steer is to the left, so the bar grows leftwards from the middle.
     const bar = el('steer').firstElementChild.style;
     bar.width = `${Math.abs(input.steer) * 50}%`;

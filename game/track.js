@@ -56,6 +56,12 @@ export function offRoad({ oval, width, offRoadBelow }, p) {
   return p.y < offRoadBelow && fromCentreLine > width / 2;
 }
 
+/** Walls too wide for a car to get past on the ground, with how far round the lap they are. */
+export const jumpWalls = (track, carWidth) =>
+  track.walls
+    .filter((w) => track.width - w.width < carWidth)
+    .map((w) => ({ at: roadDistance(track.oval, w), height: w.height }));
+
 /** The two edges of the road, as mitred corner points along the centre line. */
 export function roadEdges({ oval, width }) {
   const path = ovalPath(oval);
@@ -76,6 +82,16 @@ export function roadEdges({ oval, width }) {
 
 /** Every solid thing on the track as a box: centre, half sizes, pitch about x and yaw about y. */
 export function obstacleBoxes(track) {
+  return boxes(track).map((box) => ({
+    ...box,
+    // For casting rays at it: its turn, and how far it reaches from its centre.
+    sin: Math.sin(box.yaw),
+    cos: Math.cos(box.yaw),
+    reach: Math.hypot(box.half.x, box.half.z) + 1e-9,
+  }));
+}
+
+function boxes(track) {
   const { rampThickness, ramps, walls, barrier } = track;
   const rampBoxes = ramps.map(({ x, width, z0, z1, y0, y1 }) => {
     // The box's top face runs from (z0, y0) to (z1, y1).

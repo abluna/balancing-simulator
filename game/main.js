@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from './config.json' with { type: 'json' };
-import { createWorld, createCar } from './car.js';
+import { createWorld, createCar, NO_INPUT } from './car.js';
 import { roadEdges } from './track.js';
 import { controlCamera } from './controls.js';
 import { createBest } from './best.js';
@@ -26,6 +26,8 @@ async function main() {
   let car = createCar(RAPIER, world, cfg, { ghost: true });
   const driver = createProgress(() => localStorage, cfg).load().best;
   let watching = false;
+  let ticks = 0; // steps since the watched run began
+  let decision = NO_INPUT; // what the driver is holding
   let still = 0; // seconds the watched car has been going nowhere
   const race = createRace(cfg.track, cfg.start);
   const best = createBest(() => localStorage, 'booster-car-best-oval');
@@ -83,6 +85,7 @@ async function main() {
     race.restart();
     finishBox.hidden = true;
     still = 0;
+    ticks = 0;
     // The driver only repeats its trained run in a world as new as the one it trained in.
     if (watching) {
       world.free();
@@ -118,6 +121,12 @@ async function main() {
     } else if (out || still >= cfg.evolve.stallSeconds || race.time >= cfg.evolve.maxSeconds) {
       restart();
     }
+  }
+
+  // As in training, the driver holds each decision for a few steps.
+  function decide() {
+    if (ticks++ % cfg.evolve.decideEvery === 0) decision = think(driver.genome, sense(car, cfg), cfg);
+    return decision;
   }
 
   function step(input) {
@@ -156,7 +165,7 @@ async function main() {
     pending += elapsed;
     const input = readInput(keys);
     while (pending >= cfg.dt) {
-      step(watching ? think(driver.genome, sense(car, cfg), cfg) : input);
+      step(watching ? decide() : input);
       pending -= cfg.dt;
     }
     sync();
