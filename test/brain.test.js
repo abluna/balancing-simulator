@@ -5,7 +5,7 @@ import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, NO_INPUT } from '../game/car.js';
 import { createRace } from '../game/race.js';
 import { obstacleBoxes } from '../game/track.js';
-import { rayDistance, rayHit, inputCount, genomeLength, sense, think, coordinate } from '../game/brain.js';
+import { rayDistance, rayHit, inputCount, genomeLength, sense, think, coordinate, rearWeights } from '../game/brain.js';
 
 before(() => RAPIER.init());
 
@@ -34,20 +34,21 @@ test('a ray finds the barrier to the side, and nothing beyond its range', () => 
 
 test('the network is sized from the config', () => {
   assert.equal(inputCount(cfg), 31);
-  assert.equal(genomeLength(cfg), 386);
+  assert.equal(genomeLength(cfg), 397);
 });
 
 test('a genome of zeroes does nothing', () => {
   const genome = new Array(genomeLength(cfg)).fill(0);
-  assert.deepEqual(think(genome, new Array(inputCount(cfg)).fill(1), cfg), { ...NO_INPUT, wheels: [0, 0, 0, 0] });
+  assert.deepEqual(think(genome, new Array(inputCount(cfg)).fill(1), cfg), { ...NO_INPUT, rear: 0, wheels: [0, 0, 0, 0] });
 });
 
 test('output biases press the pedals', () => {
   const genome = new Array(genomeLength(cfg)).fill(0);
-  for (const i of [330, 341, 352, 385]) genome[i] = 5;
+  for (const i of [330, 341, 352, 363, 396]) genome[i] = 5;
   const out = think(genome, new Array(inputCount(cfg)).fill(0), cfg);
   assert.equal(out.throttle, 1);
   assert.ok(out.steer > 0.99);
+  assert.equal(out.rear, 1);
   assert.deepEqual(out.wheels, [1, 0, 0, 1], 'each booster has its own output');
 });
 
@@ -109,7 +110,7 @@ test('the driver feels which way it is tilted and turning over', () => {
 
 test('the search moves the boosters together, and can still set each alone', () => {
   const n = genomeLength(cfg);
-  const biases = [352, 363, 374, 385];
+  const biases = [363, 374, 385, 396];
   const from = (values) => {
     const point = new Array(n).fill(0);
     biases.forEach((i, k) => (point[i] = values[k]));
@@ -120,4 +121,15 @@ test('the search moves the boosters together, and can still set each alone', () 
   const t = 1 / cfg.evolve.boosterTrim;
   const alone = from([0.25, 0.25 * t, 0.25 * t, 0.25 * t]);
   [1, 0, 0, 0].forEach((want, i) => assert.ok(Math.abs(alone[i] - want) < 1e-9, `${alone}`));
+});
+
+test('a rear booster with no weights stays off, and a slight wish does not fire it', () => {
+  const fire = (bias) => {
+    const genome = new Array(genomeLength(cfg)).fill(0);
+    genome[rearWeights(cfg)[1] - 1] = bias;
+    return think(genome, new Array(inputCount(cfg)).fill(0), cfg).rear;
+  };
+  assert.equal(fire(0), 0);
+  assert.equal(fire(0.3), 0);
+  assert.equal(fire(5), 1);
 });

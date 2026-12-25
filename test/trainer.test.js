@@ -10,10 +10,10 @@ import { createRound } from '../game/trainer.js';
 before(() => RAPIER.init());
 
 // A network that ignores its senses and holds the given output biases.
-function constant({ throttle = 0, steer = 0, wheels = [0, 0, 0, 0] }) {
+function constant({ throttle = 0, steer = 0, rear = 0, wheels = [0, 0, 0, 0] }) {
   const genome = new Array(genomeLength(cfg)).fill(0);
   // Output biases end each block of 11.
-  [throttle, steer, ...wheels].forEach((bias, i) => (genome[genome.length - 1 - 11 * (5 - i)] = bias));
+  [throttle, steer, rear, ...wheels].forEach((bias, i) => (genome[genome.length - 1 - 11 * (6 - i)] = bias));
   return genome;
 }
 
@@ -213,4 +213,13 @@ test('a finished lap is scored on its time alone', () => {
   const { finishBonus, timeBonus, maxSeconds } = cfg.evolve;
   const want = lapLength(cfg.track.oval) + finishBonus + timeBonus * (maxSeconds - runner.lapTime);
   assert.ok(Math.abs(runner.score - want) < 1e-9, `${runner.score} against ${want}`);
+});
+
+test('a driver can go faster with the rear booster', () => {
+  const speed = (rear) => {
+    const round = createRound(RAPIER, cfg, [constant({ throttle: 5, rear })]);
+    for (let i = 0; i < 60; i++) round.step();
+    return round.runners[0].speed;
+  };
+  assert.ok(speed(5) > speed(0) * 1.5, `${speed(5)} against ${speed(0)}`);
 });

@@ -148,3 +148,16 @@ test('each wheel booster can be given its own throttle', () => {
   const wheels = [0.2, 0, 1, 0.7];
   assert.deepEqual(wheelThrottles({ ...NO_INPUT, wheels }, 0.25), wheels);
 });
+
+test('the rear booster can run at part throttle', () => {
+  const after = (rear) => {
+    const world = createWorld(RAPIER, cfg);
+    const car = createCar(RAPIER, world, cfg);
+    car.reset();
+    car.update({ ...NO_INPUT, rear });
+    return { fuel: car.fuel, boost: car.rearBoost };
+  };
+  assert.equal(after(0.5).boost, 0.5);
+  assert.ok(Math.abs(cfg.boost.fuel - after(0.5).fuel - (cfg.boost.fuel - after(1).fuel) / 2) < 1e-9);
+  assert.deepEqual(after(true), after(1), 'a key press is full throttle');
+});

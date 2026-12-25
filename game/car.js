@@ -16,7 +16,7 @@ export const NO_INPUT = Object.freeze({
   jump: false, // all four wheel boosters
   pitch: 0, // +1 nose down, -1 nose up
   roll: 0, // +1 roll right, -1 roll left
-  rear: false,
+  rear: false, // or a throttle, 0..1
 });
 
 /** Overall width, over the wheels. */
@@ -171,7 +171,7 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
 
   function fireBoosters(input) {
     const wheels = wheelThrottles(input, boost.tilt);
-    const rear = input.rear ? 1 : 0;
+    const rear = Number(input.rear);
     const burn = (wheels.reduce((a, b) => a + b, 0) * boost.wheelBurn + rear * boost.rearBurn) * cfg.dt;
 
     if (burn === 0) {

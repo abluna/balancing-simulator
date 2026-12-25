@@ -4,7 +4,7 @@ import { rotate, carWidth, NO_INPUT } from './car.js';
 import { obstacleBoxes, jumpWalls, roadDistance, pointAt, lapLength, radians } from './track.js';
 
 const BOOSTERS = 4;
-const OUTPUTS = 2 + BOOSTERS; // throttle, steering, then each wheel booster in wheel order
+const OUTPUTS = 3 + BOOSTERS; // throttle, steering, rear booster, then each wheel booster in wheel order
 // What reads as 1 for each sense.
 const SIDEWAYS_SCALE = 10; // m/s
 const CLIMB_SCALE = 10; // m/s
@@ -18,6 +18,12 @@ export const inputCount = ({ evolve }) => evolve.rayAngles.length * 2 + 13;
 
 export const genomeLength = (cfg) =>
   (inputCount(cfg) + 1) * cfg.evolve.hidden + (cfg.evolve.hidden + 1) * OUTPUTS;
+
+/** Where the rear booster's weights start and end; at zero it never fires. */
+export function rearWeights(cfg) {
+  const start = (inputCount(cfg) + 1) * cfg.evolve.hidden + 2 * (cfg.evolve.hidden + 1);
+  return [start, start + cfg.evolve.hidden + 1];
+}
 
 /** Distance along a flat ray to the nearest box, or `range` if there is none. */
 export const rayDistance = (boxes, origin, heading, range) => rayHit(boxes, origin, heading, range).distance;
@@ -126,12 +132,15 @@ export function think(genome, inputs, cfg) {
       for (const v of values) sum += v * genome[k++];
       return Math.tanh(sum + genome[k++]);
     });
-  const [throttle, steer, ...lift] = layer(layer(inputs, cfg.evolve.hidden), OUTPUTS);
+  const [throttle, steer, rear, ...lift] = layer(layer(inputs, cfg.evolve.hidden), OUTPUTS);
+  const burn = (u) => Math.min(1, Math.max(0, u * cfg.evolve.boosterGain));
   return {
     ...NO_INPUT,
     throttle: throttle > 0.3 ? 1 : throttle < -0.3 ? -1 : 0,
     steer,
-    wheels: lift.map((u) => Math.min(1, Math.max(0, u * cfg.evolve.boosterGain))),
+    // Speed is easy to misuse, so this one takes a stronger wish to fire.
+    rear: burn(rear - cfg.evolve.rearReserve),
+    wheels: lift.map(burn),
   };
 }
 

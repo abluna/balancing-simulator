@@ -5,7 +5,7 @@ import cfg from './config.json' with { type: 'json' };
 import { roadEdges } from './track.js';
 import { controlCamera } from './controls.js';
 import { formatTime } from './race.js';
-import { draw, learn, createDrivers } from './evolve.js';
+import { draw, advance, createDrivers } from './evolve.js';
 import { createRound } from './trainer.js';
 import { createProgress } from './progress.js';
 import { plot, nearest } from './chart.js';
@@ -100,9 +100,8 @@ async function main() {
   function nextRound() {
     const { score, distance, lapTime, genome } = round.runners[round.leader];
     if (!state.best || score > state.best.score) state.best = { genome, score, distance, lapTime };
-    const scores = round.runners.map((r) => r.score);
     state.history.push({ round: state.round, score });
-    state.search = learn(state.search, draw(state.search, state.round, evolve), scores);
+    state.search = advance(state.search, draw(state.search, state.round, evolve), round.runners, cfg);
     state.round++;
     state.genomes = createDrivers(state.search, state.round, cfg);
     progress.save(state);

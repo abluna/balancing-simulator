@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cfg from '../game/config.json' with { type: 'json' };
-import { genomeLength, coordinate } from '../game/brain.js';
-import { createSearch, draw, learn, breed, freshSearch, createDrivers } from '../game/evolve.js';
+import { genomeLength, rearWeights, coordinate } from '../game/brain.js';
+import { createSearch, draw, learn, advance, breed, freshSearch, createDrivers } from '../game/evolve.js';
 
 const settings = { seed: 1, population: 20 };
 
@@ -40,4 +40,24 @@ test('a search with no spread breeds its average driver', () => {
   search.mean = search.mean.map((_, k) => k / 100);
   const [driver] = breed(search, [search.mean.map(() => 1)], cfg);
   assert.deepEqual(driver, coordinate(search.mean, cfg));
+});
+
+test('the rear booster is held at zero until enough laps are finished', () => {
+  const [from, to] = rearWeights(cfg);
+  const rear = (g) => g.slice(from, to);
+  const round = (search, finished) => {
+    const steps = draw(search, 1, cfg.evolve);
+    const runners = steps.map((_, i) => ({ score: i, lapTime: i < finished ? 25 : null }));
+    return advance(search, steps, runners, cfg);
+  };
+  let search = freshSearch(cfg);
+  assert.ok(createDrivers(search, 1, cfg).every((g) => rear(g).every((w) => w === 0)));
+
+  search = round(search, cfg.evolve.rearAfterLaps - 1);
+  assert.ok(createDrivers(search, 2, cfg).every((g) => rear(g).every((w) => w === 0)), 'one lap short');
+  assert.ok(search.mean.some((w) => w !== 0), 'the rest is learning');
+
+  search = round(search, 1);
+  assert.ok(createDrivers(search, 3, cfg).every((g) => rear(g).some((w) => w !== 0)), 'let in');
+  assert.notDeepEqual(rear(round(search, 0).mean), rear(search.mean), 'and learning too');
 });

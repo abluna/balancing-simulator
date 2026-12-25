@@ -1,7 +1,7 @@
 // Breeding the next round of drivers from how the last one scored, by separable
 // CMA-ES: each round is drawn around one average driver, and every weight learns
 // how far it is worth varying. A genome is a plain array of network weights.
-import { genomeLength, coordinate } from './brain.js';
+import { genomeLength, rearWeights, coordinate } from './brain.js';
 
 /** Repeatable random numbers in [0, 1) (mulberry32). */
 export function seeded(seed) {
@@ -24,12 +24,16 @@ export const createSearch = (length, sigma) => ({
   sigma, // overall step size
   drift: new Array(length).fill(0), // smoothed recent moves, to tune sigma
   trail: new Array(length).fill(0), // and to tune the variances
+  held: null, // [from, to) of weights not being tried yet
+  laps: 0, // finished so far, by any driver
 });
+
+const isHeld = ({ held }, k) => held !== null && k >= held[0] && k < held[1];
 
 /** The random steps of one round, the same every time for the same round. */
 export function draw(search, round, { seed, population }) {
   const rng = seeded(seed + round);
-  return Array.from({ length: population }, () => search.mean.map(() => gaussian(rng)));
+  return Array.from({ length: population }, () => search.mean.map((_, k) => (isHeld(search, k) ? 0 : gaussian(rng))));
 }
 
 /** The drivers that those steps lead to. */
@@ -44,11 +48,24 @@ export const breed = (search, steps, cfg) =>
 /** A round of drivers for `search`. */
 export const createDrivers = (search, round, cfg) => breed(search, draw(search, round, cfg.evolve), cfg);
 
-export const freshSearch = (cfg) => createSearch(genomeLength(cfg), cfg.evolve.sigma);
+/** The rear booster waits: used from the start, it only crashes the car sooner. */
+export const freshSearch = (cfg) => ({
+  ...createSearch(genomeLength(cfg), cfg.evolve.sigma),
+  held: rearWeights(cfg),
+});
+
+/** Learn from a round, and let the rear booster in once enough laps have been finished. */
+export function advance(search, steps, runners, { evolve }) {
+  const next = learn(search, steps, runners.map((r) => r.score));
+  next.laps += runners.filter((r) => r.lapTime !== null).length;
+  if (next.laps >= evolve.rearAfterLaps) next.held = null;
+  return next;
+}
 
 /** Move the search towards the better half of a round. The constants are the usual ones for CMA-ES. */
 export function learn(search, steps, scores) {
-  const n = search.mean.length;
+  // Held weights take no part, as if the network did not have them yet.
+  const n = search.mean.filter((_, k) => !isHeld(search, k)).length;
   const ranked = scores.map((_, i) => i).sort((a, b) => scores[b] - scores[a]);
   const half = Math.floor(steps.length / 2);
   const raw = Array.from({ length: half }, (_, i) => Math.log(half + 0.5) - Math.log(i + 1));
@@ -67,9 +84,13 @@ export function learn(search, steps, scores) {
   );
   const usualLength = Math.sqrt(n) * (1 - 1 / (4 * n) + 1 / (21 * n * n));
 
-  const next = { mean: [], variance: [], drift: [], trail: [], sigma: search.sigma };
+  const next = { ...search, mean: [], variance: [], drift: [], trail: [] };
   let driftSquared = 0;
-  for (let k = 0; k < n; k++) {
+  for (let k = 0; k < search.mean.length; k++) {
+    if (isHeld(search, k)) {
+      for (const key of ['mean', 'variance', 'drift', 'trail']) next[key].push(search[key][k]);
+      continue;
+    }
     const variance = search.variance[k];
     let move = 0;
     let spread = 0;

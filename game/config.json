@@ -99,7 +99,7 @@
   },
   "evolve": {
     "population": 40, "hidden": 10, "seed": 3000, "sigma": 0.5,
-    "decideEvery": 4, "boosterGain": 3, "boosterTrim": 0.3,
+    "decideEvery": 4, "boosterGain": 3, "boosterTrim": 0.3, "rearReserve": 0.5, "rearAfterLaps": 5,
     "jump": { "credit": 60, "within": 18, "past": 2.3, "thrustShare": 0.3, "restHeight": 0.78, "clearance": 0.15 },
     "maxSeconds": 90, "stallSeconds": 4, "stallDistance": 1, "finishBonus": 500, "timeBonus": 10, "speedBonus": 1.5,
     "rayAngles": [-90, -60, -35, -15, 0, 15, 35, 60, 90], "rayRange": 40, "lookahead": 20,
