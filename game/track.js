@@ -16,6 +16,13 @@ export function ovalPath({ x, z0, z1, radius, bendSegments }) {
   return [...bend(z1, 1), ...bend(z0, -1)];
 }
 
+/** True if a car at p is down on the ground outside the road. */
+export function offRoad({ oval, width, offRoadBelow }, p) {
+  const nearest = Math.max(oval.z0, Math.min(oval.z1, p.z));
+  const fromCentreLine = Math.abs(Math.hypot(p.x - oval.x, p.z - nearest) - oval.radius);
+  return p.y < offRoadBelow && fromCentreLine > width / 2;
+}
+
 /** The two edges of the road, as mitred corner points along the centre line. */
 export function roadEdges({ oval, width }) {
   const path = ovalPath(oval);

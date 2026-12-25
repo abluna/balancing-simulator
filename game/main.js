@@ -4,8 +4,9 @@ import cfg from './config.json' with { type: 'json' };
 import { createWorld, createCar } from './car.js';
 import { roadEdges } from './track.js';
 import { fitCamera, drag } from './view.js';
-import { createRace, inHazard, formatTime } from './race.js';
-import { readInput } from './input.js';
+import { createBest } from './best.js';
+import { createRace, needsRespawn, formatTime } from './race.js';
+import { readInput, isShortcut } from './input.js';
 
 import { buildCircuit } from './circuit.js';
 import { buildCarModel, showFlame } from './model.js';
@@ -20,8 +21,7 @@ async function main() {
   const world = createWorld(RAPIER, cfg);
   const car = createCar(RAPIER, world, cfg);
   const race = createRace(cfg.track, cfg.start);
-  const bestKey = 'booster-car-best-oval';
-  let best = Number(localStorage.getItem(bestKey)) || null;
+  const best = createBest(() => localStorage, 'booster-car-best-oval');
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, cfg.render.pixelRatioLimit));
@@ -37,6 +37,8 @@ async function main() {
 
   const keys = new Set();
   addEventListener('keydown', (e) => {
+    // A shortcut can swallow the keyup of a held key, so let go of everything.
+    if (isShortcut(e)) return keys.clear();
     if (!DRIVE_KEYS.has(e.code)) return;
     e.preventDefault();
     if (e.code === 'KeyR' && !e.repeat) respawn();
@@ -107,15 +109,11 @@ async function main() {
     const wasFinished = race.finished;
     race.update(before, after, cfg.dt, input.throttle !== 0 || input.jump || input.rear);
     if (race.finished && !wasFinished) finish();
-    if (after.y < cfg.fallLimit || inHazard(cfg.track.hazards, after)) respawn();
+    if (needsRespawn(cfg, after)) respawn();
   }
 
   function finish() {
-    const record = best === null || race.time < best;
-    if (record) {
-      best = race.time;
-      localStorage.setItem(bestKey, best);
-    }
+    const record = best.offer(race.time);
     finishBox.textContent = `Finished in ${formatTime(race.time)}${record ? ', a new best' : ''}. Press Enter to race again.`;
     finishBox.hidden = false;
   }
@@ -124,7 +122,7 @@ async function main() {
     const total = cfg.track.checkpoints.length;
     timeText.textContent = formatTime(race.time);
     checkpointText.textContent = `${race.next} / ${total}`;
-    bestText.textContent = best === null ? '-' : formatTime(best);
+    bestText.textContent = best.time === null ? '-' : formatTime(best.time);
     gates.forEach((material, i) => material.color.set(i === race.next ? 0xffd23f : 0xe8ecf2));
   }
 

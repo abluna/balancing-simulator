@@ -1,5 +1,5 @@
 // One timed lap: checkpoints taken in order, the last one being the finish line.
-import { radians } from './track.js';
+import { radians, offRoad } from './track.js';
 
 /** True if moving from a to b goes forwards through the gate. */
 export function crossesGate(gate, width, a, b) {
@@ -19,6 +19,11 @@ export function inHazard(hazards, p) {
   return hazards.some(
     (h) => p.y < h.below && p.z > h.z0 && p.z < h.z1 && Math.abs(p.x - h.x) < h.width / 2,
   );
+}
+
+/** True if the car has fallen, dropped into a hazard or left the road. */
+export function needsRespawn({ track, fallLimit }, p) {
+  return p.y < fallLimit || inHazard(track.hazards, p) || offRoad(track, p);
 }
 
 export function createRace(track, start) {

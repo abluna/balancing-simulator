@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, rotate, wheelThrottles, NO_INPUT } from '../game/car.js';
-import { readInput } from '../game/input.js';
+import { readInput, isShortcut } from '../game/input.js';
 
 before(() => RAPIER.init());
 
@@ -110,3 +110,10 @@ test('keys map to car input', () => {
   assert.deepEqual(input, { throttle: 1, steer: -1, jump: true, pitch: 0, roll: -1, rear: true });
 });
 
+
+test('browser shortcuts are not game keys', () => {
+  assert.ok(isShortcut({ metaKey: true }));
+  assert.ok(isShortcut({ ctrlKey: true }));
+  assert.ok(isShortcut({ altKey: true }));
+  assert.ok(!isShortcut({ shiftKey: true }));
+});

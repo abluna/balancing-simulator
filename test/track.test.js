@@ -4,7 +4,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, rotate, NO_INPUT } from '../game/car.js';
 import { obstacleBoxes, orientation, ovalPath } from '../game/track.js';
-import { createRace, crossesGate, inHazard, formatTime } from '../game/race.js';
+import { createRace, crossesGate, inHazard, needsRespawn, formatTime } from '../game/race.js';
 
 before(() => RAPIER.init());
 
@@ -31,6 +31,7 @@ function setup(spawn) {
 function autopilot({ world, car }, race, waypoints, { seconds = 90, jumpAt = () => false } = {}) {
   let target = 0;
   let hazardHit = false;
+  let respawnAt = null;
   for (let i = 0; i < seconds / cfg.dt && !race.finished && target < waypoints.length; i++) {
     const p = { ...car.body.translation() };
     const [x, z, limit] = waypoints[target];
@@ -42,8 +43,9 @@ function autopilot({ world, car }, race, waypoints, { seconds = 90, jumpAt = () 
     world.step();
     race.update(p, car.body.translation(), cfg.dt, true);
     hazardHit ||= inHazard(track.hazards, car.body.translation());
+    if (needsRespawn(cfg, car.body.translation())) respawnAt ??= race.next;
   }
-  return { hazardHit };
+  return { hazardHit, respawnAt };
 }
 
 // [x, z, speed limit]
@@ -58,10 +60,10 @@ const jumpTheWall = (p) => p.x > 50 && p.z > 56 && p.z < 66;
 test('a full lap can be driven: gap, wall, slalom and every checkpoint', () => {
   const rig = setup();
   const race = createRace(track, cfg.start);
-  const { hazardHit } = autopilot(rig, race, LAP, { jumpAt: jumpTheWall });
+  const { respawnAt } = autopilot(rig, race, LAP, { jumpAt: jumpTheWall });
   const p = rig.car.body.translation();
   assert.ok(race.finished, `stopped at checkpoint ${race.next}, x ${p.x.toFixed(1)} z ${p.z.toFixed(1)}`);
-  assert.ok(!hazardHit);
+  assert.equal(respawnAt, null, 'stayed on the road and out of the gap');
   assert.ok(up(rig.car).y > 0.9);
 });
 
@@ -147,4 +149,25 @@ test('the track is an oval: two straights joined by half circles', () => {
     const nearest = Math.max(z0, Math.min(z1, p.z));
     assert.ok(Math.abs(Math.hypot(p.x - x, p.z - nearest) - radius) < 1e-9);
   }
+});
+
+test('cutting across the grass past the gap puts the car back before checkpoint 1', () => {
+  const race = createRace(track, cfg.start);
+  const bypass = [[2, 8, 8], [14, 22, 8], [14, 55, 12], [0, 68, 8], [0, 90, 8]];
+  const { respawnAt } = autopilot(setup(), race, bypass, {
+    seconds: 30,
+    jumpAt: (p) => p.x > 3 && p.x < 9 && p.z < 30,
+  });
+  assert.equal(respawnAt, 0);
+});
+
+test('only a car down on the ground outside the road is off it', () => {
+  const at = (x, y, z) => needsRespawn(cfg, { x, y, z });
+  assert.ok(!at(0, 0.85, 10));
+  assert.ok(!at(-6, 0.85, 60));
+  assert.ok(at(9, 0.85, 60), 'infield');
+  assert.ok(at(-9, 0.85, 60), 'outside');
+  assert.ok(at(30, 0.85, 100), 'inside the far bend');
+  assert.ok(!at(30, 0.85, 130), 'on the far bend');
+  assert.ok(!at(9, 3, 60), 'still in the air');
 });
