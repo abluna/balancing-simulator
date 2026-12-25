@@ -6,7 +6,7 @@ import { roadEdges } from './track.js';
 import { controlCamera } from './controls.js';
 import { createBest } from './best.js';
 import { createRace, needsRespawn, formatTime } from './race.js';
-import { readInput, isShortcut } from './input.js';
+import { readInput, isShortcut, takesWheel } from './input.js';
 import { sense, think } from './brain.js';
 import { createProgress } from './progress.js';
 
@@ -47,7 +47,7 @@ async function main() {
     if (isShortcut(e)) return keys.clear();
     if (!DRIVE_KEYS.has(e.code)) return;
     e.preventDefault();
-    if (watching) watch(false); // a drive key takes the wheel back
+    if (watching && takesWheel(e.code)) watch(false);
     if (e.code === 'KeyR' && !e.repeat) respawn();
     if (e.code === 'Enter' && !e.repeat) restart();
     keys.add(e.code);

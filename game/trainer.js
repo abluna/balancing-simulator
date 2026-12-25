@@ -44,9 +44,10 @@ export function createRound(RAPIER, cfg, genomes) {
     if (change > lap / 2) change -= lap;
     if (change <= -lap / 2) change += lap;
     runner.at = s;
-    runner.travelled += change;
-    // Height is ignored here: flying over the grass is not progress either.
+    // Only metres covered over the road count, so a shortcut through the air is
+    // not paid out on landing. Height is ignored: flying over grass is off it too.
     if (!offRoad(track, { x: p.x, y: 0, z: p.z })) {
+      runner.travelled += change;
       runner.distance = Math.max(runner.distance, runner.travelled);
     }
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, rotate, wheelThrottles, NO_INPUT } from '../game/car.js';
-import { readInput, isShortcut } from '../game/input.js';
+import { readInput, isShortcut, takesWheel } from '../game/input.js';
 
 before(() => RAPIER.init());
 
@@ -136,4 +136,10 @@ test('ghost cars pass through each other and drive as they would alone', () => {
   for (const k of ['x', 'y', 'z']) assert.ok(Math.abs(alone.end[k] - together.end[k]) < 1e-6, k);
   assert.ok(together.end.z > 12);
   assert.ok(Math.abs(together.parked.z - 6) < 0.01);
+});
+
+test('driving keys take the wheel from the evolved driver, Shift alone does not', () => {
+  for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ArrowUp', 'KeyR', 'Enter']) assert.ok(takesWheel(code), code);
+  assert.ok(!takesWheel('ShiftLeft'));
+  assert.ok(!takesWheel('ShiftRight'));
 });

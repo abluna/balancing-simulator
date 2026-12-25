@@ -84,3 +84,16 @@ test('a few rounds of breeding beat the first', () => {
   }
   assert.ok(best[5] > best[0], `${best}`);
 });
+
+test('flying over the infield earns nothing, even back over the road', () => {
+  const round = createRound(RAPIER, cfg, [constant({ throttle: 5 })]);
+  const [runner] = round.runners;
+  const flyTo = (x) => {
+    runner.car.body.setTranslation({ x, y: 3, z: 45 }, true);
+    round.step();
+  };
+  flyTo(0);
+  const before = runner.distance;
+  for (let x = 2; x <= 60; x += 2) flyTo(x);
+  assert.ok(runner.distance - before < 5, `${before} became ${runner.distance}`);
+});
