@@ -17,6 +17,7 @@ function memory() {
 const assertFresh = (state) => {
   assert.equal(state.round, 1);
   assert.equal(state.best, null);
+  assert.deepEqual(state.history, []);
   assert.equal(state.genomes.length, 40);
   assert.ok(state.genomes.every((g) => g.length === genomeLength(cfg)));
 };
@@ -25,6 +26,7 @@ function trained(storage, config = cfg) {
   const progress = createProgress(storage, config);
   const state = progress.load();
   state.round = 12;
+  state.history = [{ round: 11, score: 300 }];
   state.best = { genome: state.genomes[0], score: 300, distance: 300, lapTime: null };
   progress.save(state);
   return state;
@@ -79,4 +81,17 @@ test('an edited track keeps the drivers but not the best', () => {
   assert.equal(state.round, 12);
   assert.deepEqual(state.genomes, saved.genomes);
   assert.equal(state.best, null);
+  assert.deepEqual(state.history, [], 'old scores are from the old track');
+});
+
+test('progress saved before there was a chart keeps training', () => {
+  const store = memory();
+  trained(store.get);
+  const old = JSON.parse(store.items.get('booster-car-drivers'));
+  delete old.history;
+  store.items.set('booster-car-drivers', JSON.stringify(old));
+  const state = createProgress(store.get, cfg).load();
+  assert.equal(state.round, 12);
+  assert.equal(state.best.score, 300);
+  assert.deepEqual(state.history, []);
 });

@@ -8,6 +8,7 @@ import { formatTime } from './race.js';
 import { seeded, nextGeneration } from './evolve.js';
 import { createRound } from './trainer.js';
 import { createProgress } from './progress.js';
+import { plot, nearest } from './chart.js';
 import { buildCircuit } from './circuit.js';
 import { buildCarModel, setFaint, showFlame } from './model.js';
 
@@ -89,6 +90,7 @@ async function main() {
     if (!confirm('Throw away all training and start again at round 1?')) return;
     progress.clear();
     state = progress.load();
+    drawChart();
     round.free();
     round = createRound(RAPIER, cfg, state.genomes);
     fillModels();
@@ -98,9 +100,11 @@ async function main() {
     const { score, distance, lapTime, genome } = round.runners[round.leader];
     if (!state.best || score > state.best.score) state.best = { genome, score, distance, lapTime };
     const scores = round.runners.map((r) => r.score);
+    state.history.push({ round: state.round, score });
     state.genomes = nextGeneration(seeded(evolve.seed + state.round), state.genomes, scores, evolve);
     state.round++;
     progress.save(state);
+    drawChart();
     round.free();
     round = createRound(RAPIER, cfg, state.genomes);
   }
@@ -128,6 +132,63 @@ async function main() {
     pump();
   };
 
+  const el = (id) => document.getElementById(id);
+  const chart = el('chart').querySelector('svg');
+  const width = chart.width.baseVal.value;
+  const height = chart.height.baseVal.value;
+  let drawn = plot([], width, height);
+  let hovered = null; // x of the pointer over the chart
+
+  // The dot and the words under the line follow the pointer, else the last round.
+  function mark() {
+    const { points } = drawn;
+    const i = hovered === null ? points.length - 1 : nearest(points, hovered);
+    const at = points[i];
+    for (const id of ['dot', 'cross']) el(id).setAttribute('visibility', at ? 'visible' : 'hidden');
+    el('cross').setAttribute('visibility', at && hovered !== null ? 'visible' : 'hidden');
+    if (!at) return (el('rounds').textContent = '\u00a0');
+    el('dot').setAttribute('cx', at[0]);
+    el('dot').setAttribute('cy', at[1]);
+    el('cross').setAttribute('x1', at[0]);
+    el('cross').setAttribute('x2', at[0]);
+    const { round: n, score } = state.history[i];
+    el('rounds').textContent = `Round ${n}: ${Math.round(score)} points`;
+  }
+
+  function drawChart() {
+    drawn = plot(state.history, width, height);
+    el('line').setAttribute('points', drawn.points.join(' '));
+    el('top-score').textContent = state.history.length
+      ? `Rounds ${state.history[0].round} to ${state.history.at(-1).round}, top ${Math.round(drawn.top)} points`
+      : 'No finished rounds yet';
+    mark();
+  }
+  el('hit').addEventListener('pointermove', (e) => {
+    hovered = e.offsetX;
+    mark();
+  });
+  el('hit').addEventListener('pointerleave', () => {
+    hovered = null;
+    mark();
+  });
+  drawChart();
+
+  const WHY = { off: 'off the road', flipped: 'flipped over', stalled: 'stuck', timeout: 'out of time', finished: 'finished' };
+  function showControls({ input, stopped }) {
+    el('forward').classList.toggle('on', input.throttle > 0);
+    el('back').classList.toggle('on', input.throttle < 0);
+    el('jump').classList.toggle('on', input.jump);
+    // Positive steer is to the left, so the bar grows leftwards from the middle.
+    const bar = el('steer').firstElementChild.style;
+    bar.width = `${Math.abs(input.steer) * 50}%`;
+    bar.left = `${50 - Math.max(0, input.steer) * 50}%`;
+    const side = input.steer > 0 ? 'left' : 'right';
+    const percent = Math.round(Math.abs(input.steer) * 100);
+    el('steering').textContent = stopped
+      ? `Stopped: ${WHY[stopped]}`
+      : percent === 0 ? 'Steering straight' : `Steering ${side} ${percent}%`;
+  }
+
   const text = Object.fromEntries(['round', 'driving', 'leader', 'best'].map((id) => [id, document.getElementById(id)]));
   const describe = ({ distance, lapTime }) =>
     `${Math.round(distance)} m${lapTime === null ? '' : `, lap ${formatTime(lapTime)}`}`;
@@ -140,6 +201,7 @@ async function main() {
     const ahead = !state.best || runners[leader].score > state.best.score;
     const best = ahead && runners[leader].score > 0 ? runners[leader] : state.best;
     text.best.textContent = `Best ever ${best ? describe(best) : '-'}`;
+    showControls(runners[leader]);
     arrow.position.copy(runners[leader].car.body.translation());
     arrow.position.y += evolve.marker.height;
 

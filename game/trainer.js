@@ -1,6 +1,6 @@
 // One round of training: every genome drives its own ghost car from the start in
 // one physics world, until each has stopped. No DOM here.
-import { createWorld, createCar, rotate } from './car.js';
+import { createWorld, createCar, rotate, NO_INPUT } from './car.js';
 import { createRace, needsRespawn } from './race.js';
 import { roadDistance, lapLength, offRoad } from './track.js';
 import { sense, think } from './brain.js';
@@ -26,11 +26,13 @@ export function createRound(RAPIER, cfg, genomes) {
       score: 0,
       lapTime: null,
       stopped: null,
+      input: NO_INPUT, // what the driver pressed on the last step
     };
   });
 
   function stop(runner, why) {
     runner.stopped = why;
+    runner.input = NO_INPUT;
     runner.car.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
     runner.car.wheelBoost = [0, 0, 0, 0];
     runner.car.rearBoost = 0;
@@ -77,7 +79,8 @@ export function createRound(RAPIER, cfg, genomes) {
       if (round.done) return;
       const running = runners.filter((r) => !r.stopped);
       const before = running.map((r) => {
-        r.car.update(think(r.genome, sense(r.car, cfg), cfg));
+        r.input = think(r.genome, sense(r.car, cfg), cfg);
+        r.car.update(r.input);
         return { ...r.car.body.translation() };
       });
       world.step();

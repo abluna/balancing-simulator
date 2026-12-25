@@ -9,7 +9,21 @@
     body { font: 14px/1.5 system-ui, sans-serif; color: #fff; }
     canvas { display: block; }
     .panel { position: fixed; padding: 10px 14px; border-radius: 8px; background: rgba(10, 14, 22, .65); }
-    #hud { top: 12px; left: 12px; min-width: 180px; }
+    #top { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; pointer-events: none; }
+    #top .panel { position: static; pointer-events: auto; }
+    #hud { min-width: 180px; }
+    h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+    .dim { color: #aab3c2; font-size: 12px; }
+    #chart svg { display: block; overflow: visible; margin: 4px 0; }
+    #chart line { stroke: #ffffff1f; stroke-width: 1; }
+    #line { fill: none; stroke: #3987e5; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    #dot { fill: #3987e5; stroke: #0a0e16; stroke-width: 2; }
+    #cross { stroke: #ffffff66 !important; }
+    .pad { display: inline-block; min-width: 62px; padding: 3px 8px; margin: 0 4px 6px 0; border-radius: 4px; background: #333b4a; text-align: center; }
+    .pad.on { background: #ffa62b; color: #10151f; font-weight: 600; }
+    #steer { position: relative; width: 210px; height: 10px; border-radius: 4px; background: #333b4a; }
+    #steer::after { content: ''; position: absolute; left: 50%; top: -3px; width: 1px; height: 16px; background: #aab3c2; }
+    #steer div { position: absolute; top: 0; height: 100%; background: #ffa62b; }
     #help { bottom: 12px; left: 12px; }
     #fuel { height: 8px; margin-top: 6px; border-radius: 4px; background: #333b4a; overflow: hidden; }
     #fuel div { height: 100%; background: #ffa62b; }
@@ -30,14 +44,34 @@
   </script>
 </head>
 <body>
-  <div class="panel" id="hud">
-    <div id="round">Round 1</div>
-    <div id="driving"></div>
-    <div id="leader"></div>
-    <div id="best"></div>
-    <div id="controls"><button id="pause">Pause</button></div>
-    <button id="reset">Start over</button>
-    <div><a href="index.html">Back to the game</a></div>
+  <div id="top">
+    <div class="panel" id="hud">
+      <div id="round">Round 1</div>
+      <div id="driving"></div>
+      <div id="leader"></div>
+      <div id="best"></div>
+      <div id="controls"><button id="pause">Pause</button></div>
+      <button id="reset">Start over</button>
+      <div><a href="index.html">Back to the game</a></div>
+    </div>
+    <div class="panel" id="chart">
+      <h2>Best score by round</h2>
+      <div class="dim" id="top-score">No finished rounds yet</div>
+      <svg width="260" height="90" role="img" aria-label="Best score of each round">
+        <line x1="0" y1="0" x2="260" y2="0"/><line x1="0" y1="45" x2="260" y2="45"/><line x1="0" y1="90" x2="260" y2="90"/>
+        <line id="cross" y1="0" y2="90" visibility="hidden"/>
+        <polyline id="line"/>
+        <circle id="dot" r="4" visibility="hidden"/>
+        <rect id="hit" width="260" height="90" fill="transparent"/>
+      </svg>
+      <div class="dim" id="rounds">&nbsp;</div>
+    </div>
+    <div class="panel" id="pedals">
+      <h2>Leader's controls</h2>
+      <div><span class="pad" id="forward">Throttle</span><span class="pad" id="back">Brake</span><span class="pad" id="jump">Jump</span></div>
+      <div id="steer"><div></div></div>
+      <div class="dim" id="steering"></div>
+    </div>
   </div>
   <div class="panel" id="help">
     <b>Drag</b> turn &nbsp; <b>Right-drag</b> or <b>Shift-drag</b> move<br>

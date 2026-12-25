@@ -97,3 +97,14 @@ test('flying over the infield earns nothing, even back over the road', () => {
   for (let x = 2; x <= 60; x += 2) flyTo(x);
   assert.ok(runner.distance - before < 5, `${before} became ${runner.distance}`);
 });
+
+test('each runner shows what it is pressing, and nothing once stopped', () => {
+  const round = createRound(RAPIER, cfg, [constant({ throttle: 5, jump: 5 })]);
+  const [runner] = round.runners;
+  round.step();
+  assert.equal(runner.input.throttle, 1);
+  assert.equal(runner.input.jump, true);
+  finish(round);
+  assert.equal(runner.input.throttle, 0);
+  assert.equal(runner.input.jump, false);
+});

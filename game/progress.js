@@ -15,6 +15,7 @@ export function createProgress(getStorage, cfg) {
     round: 1, // the round about to be driven
     genomes: createPopulation(seeded(evolve.seed), evolve.population, length),
     best: null, // { genome, score, distance, lapTime }
+    history: [], // { round, score } of each finished round's leader
   });
 
   return {
@@ -24,8 +25,11 @@ export function createProgress(getStorage, cfg) {
         const { round, genomes, best } = saved;
         if (saved.shape !== shape || !genomes.length || !genomes.every(fits)) return fresh();
         // A score earned on another track says nothing about this one.
-        const keep = saved.track === track && best && fits(best.genome);
-        return { round, genomes, best: keep ? best : null };
+        const sameTrack = saved.track === track;
+        const keep = sameTrack && best && fits(best.genome);
+        const rounds = sameTrack && Array.isArray(saved.history) ? saved.history : [];
+        const history = rounds.filter((h) => Number.isFinite(h?.round) && Number.isFinite(h?.score));
+        return { round, genomes, best: keep ? best : null, history };
       } catch {
         return fresh();
       }
