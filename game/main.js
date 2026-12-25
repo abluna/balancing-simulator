@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from './config.json' with { type: 'json' };
-import { createWorld, createCar, rotate, WHEELS } from './car.js';
+import { createWorld, createCar, WHEELS } from './car.js';
 import { obstacleBoxes, roadEdges, radians } from './track.js';
+import { fitCamera } from './view.js';
 import { createRace, inHazard, formatTime } from './race.js';
 import { readInput } from './input.js';
 
@@ -16,7 +17,7 @@ async function main() {
   const world = createWorld(RAPIER, cfg);
   const car = createCar(RAPIER, world, cfg);
   const race = createRace(cfg.track, cfg.start);
-  const bestKey = 'booster-car-best';
+  const bestKey = 'booster-car-best-oval';
   let best = Number(localStorage.getItem(bestKey)) || null;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -26,15 +27,17 @@ async function main() {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8fc4e8);
-  scene.fog = new THREE.Fog(0x8fc4e8, 80, 350);
-  const camera = new THREE.PerspectiveCamera(cfg.camera.fov, 1, 0.1, 1000);
+  const camera = new THREE.PerspectiveCamera(cfg.camera.fov, 1, 1, 2000);
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5a3a, 1.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-  Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15 });
-  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -120, right: 120, top: 120, bottom: -120, far: 400 });
+  sun.shadow.mapSize.set(2048, 2048);
   sun.castShadow = true;
   scene.add(sun, sun.target);
+
+  // Everything the camera has to keep in view.
+  const outline = roadEdges(cfg.track).flat().map(({ x, z }) => ({ x, y: 0, z }));
 
   const size = cfg.ground.halfSize * 2;
   const ground = new THREE.Mesh(
@@ -66,26 +69,25 @@ async function main() {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
+    const view = fitCamera(outline, cfg.camera, camera.aspect);
+    camera.position.copy(view.position);
+    camera.lookAt(view.target.x, view.target.y, view.target.z);
+    sun.target.position.copy(view.target);
+    sun.position.set(view.target.x + 50, 100, view.target.z + 25);
   }
   addEventListener('resize', resize);
   resize();
 
   const speedText = document.getElementById('speed');
   const fuelBar = document.querySelector('#fuel div');
-  const heading = new THREE.Vector3(0, 0, 1);
-  const eye = new THREE.Vector3(0, cfg.camera.height, -cfg.camera.distance);
-  const target = new THREE.Vector3();
   const timeText = document.getElementById('time');
   const checkpointText = document.getElementById('checkpoint');
   const bestText = document.getElementById('best');
   const finishBox = document.getElementById('finish');
 
-  // Put the car back and jump the camera behind it.
+  // Put the car back at the last checkpoint.
   function respawn() {
-    const spawn = race.spawn();
-    car.reset(spawn);
-    heading.set(Math.sin(radians(spawn.heading)), 0, Math.cos(radians(spawn.heading)));
-    eye.set(spawn.x, cfg.start.y + cfg.camera.height, spawn.z).addScaledVector(heading, -cfg.camera.distance);
+    car.reset(race.spawn());
   }
 
   function restart() {
@@ -138,7 +140,6 @@ async function main() {
     }
     sync();
     showRace();
-    follow(elapsed);
     renderer.render(scene, camera);
     speedText.textContent = Math.round(Math.abs(car.speed()) * 3.6);
     fuelBar.style.width = `${(100 * car.fuel) / cfg.boost.fuel}%`;
@@ -156,22 +157,6 @@ async function main() {
       showFlame(wheelFlames[i], car.wheelBoost[i]);
     });
     showFlame(rearFlame, car.rearBoost);
-  }
-
-  // Chase camera: stays behind the car's heading but level with the world.
-  function follow(elapsed) {
-    const p = car.body.translation();
-    const f = rotate(car.body.rotation(), { x: 0, y: 0, z: 1 });
-    const flat = Math.hypot(f.x, f.z);
-    // While the nose points nearly straight up or down, keep the old heading.
-    if (flat > 0.3) heading.set(f.x / flat, 0, f.z / flat);
-    target.set(p.x, p.y, p.z).addScaledVector(heading, -cfg.camera.distance);
-    target.y = Math.max(p.y + cfg.camera.height, 1);
-    eye.lerp(target, 1 - Math.exp(-cfg.camera.stiffness * elapsed));
-    camera.position.copy(eye);
-    camera.lookAt(p.x, p.y + cfg.camera.lookHeight, p.z);
-    sun.position.set(p.x + 20, p.y + 40, p.z + 10);
-    sun.target.position.set(p.x, p.y, p.z);
   }
 
   requestAnimationFrame(frame);

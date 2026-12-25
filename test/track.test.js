@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, rotate, NO_INPUT } from '../game/car.js';
-import { obstacleBoxes, orientation } from '../game/track.js';
+import { obstacleBoxes, orientation, ovalPath } from '../game/track.js';
 import { createRace, crossesGate, inHazard, formatTime } from '../game/race.js';
 
 before(() => RAPIER.init());
@@ -48,9 +48,9 @@ function autopilot({ world, car }, race, waypoints, { seconds = 90, jumpAt = () 
 
 // [x, z, speed limit]
 const LAP = [
-  [0, 20, 30], [0, 60, 30], [0, 92, 14], [6, 109, 9], [20, 120, 9], [40, 120, 9], [54, 109, 9],
-  [60, 95, 9], [60, 35, 13], [63, 15, 9], [63.5, 5, 9], [57, -12, 9], [58, -24, 9],
-  [42, -40, 9], [18, -40, 9], [6, -29, 9], [0, -15, 9], [0, 12, 12],
+  [0, 20, 30], [0, 60, 30], [0, 92, 14], [4, 115, 12], [15, 126, 12], [30, 130, 12], [45, 126, 12],
+  [56, 115, 12], [60, 95, 12], [60, 35, 13], [63, 15, 9], [63.5, 5, 9], [57, -12, 9], [58, -24, 9],
+  [56, -35, 10], [45, -46, 12], [30, -50, 12], [15, -46, 12], [4, -35, 12], [0, -15, 12], [0, 12, 12],
 ];
 
 const jumpTheWall = (p) => p.x > 50 && p.z > 56 && p.z < 66;
@@ -138,5 +138,13 @@ test('a ramp box has its top face on the two given points', () => {
     const r = rotate(q, { x: 0, y: box.half.y, z: end * box.half.z });
     assert.ok(Math.abs(box.center.y + r.y - y) < 1e-9);
     assert.ok(Math.abs(box.center.z + r.z - z) < 1e-9);
+  }
+});
+
+test('the track is an oval: two straights joined by half circles', () => {
+  const { x, z0, z1, radius } = track.oval;
+  for (const p of ovalPath(track.oval)) {
+    const nearest = Math.max(z0, Math.min(z1, p.z));
+    assert.ok(Math.abs(Math.hypot(p.x - x, p.z - nearest) - radius) < 1e-9);
   }
 });

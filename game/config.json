@@ -6,10 +6,7 @@
   "ground": { "halfSize": 500, "friction": 1 },
   "track": {
     "width": 14,
-    "path": [
-      { "x": 0, "z": -20 }, { "x": 0, "z": 100 }, { "x": 18, "z": 120 }, { "x": 42, "z": 120 },
-      { "x": 60, "z": 100 }, { "x": 60, "z": -20 }, { "x": 42, "z": -40 }, { "x": 18, "z": -40 }
-    ],
+    "oval": { "x": 30, "z0": -20, "z1": 100, "radius": 30, "bendSegments": 16 },
     "barrier": { "height": 1, "thickness": 0.5 },
     "rampThickness": 0.4,
     "ramps": [
@@ -26,9 +23,9 @@
     ],
     "checkpoints": [
       { "x": 0, "z": 70, "heading": 0 },
-      { "x": 30, "z": 120, "heading": 90 },
+      { "x": 30, "z": 130, "heading": 90 },
       { "x": 60, "z": 25, "heading": 180 },
-      { "x": 30, "z": -40, "heading": 270 },
+      { "x": 30, "z": -50, "heading": 270 },
       { "x": 0, "z": 0, "heading": 0 }
     ]
   },
@@ -72,5 +69,5 @@
     "rearBurn": 20,
     "refill": 35
   },
-  "camera": { "distance": 9, "height": 3.5, "lookHeight": 0.8, "stiffness": 5, "fov": 65 }
+  "camera": { "elevation": 50, "fov": 40, "margin": 1.15 }
 }

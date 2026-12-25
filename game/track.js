@@ -3,8 +3,22 @@
 
 export const radians = (degrees) => (degrees * Math.PI) / 180;
 
-/** The two edges of the road, as mitred corner points matching `path`. */
-export function roadEdges({ path, width }) {
+/**
+ * Centre line of the oval as a closed loop: two straights along z joined by
+ * half circles. It runs up x - radius and back down x + radius.
+ */
+export function ovalPath({ x, z0, z1, radius, bendSegments }) {
+  const bend = (z, turn) =>
+    Array.from({ length: bendSegments + 1 }, (_, i) => {
+      const a = (Math.PI * i) / bendSegments;
+      return { x: x - turn * radius * Math.cos(a), z: z + turn * radius * Math.sin(a) };
+    });
+  return [...bend(z1, 1), ...bend(z0, -1)];
+}
+
+/** The two edges of the road, as mitred corner points along the centre line. */
+export function roadEdges({ oval, width }) {
+  const path = ovalPath(oval);
   const n = path.length;
   const normal = (a, b) => {
     const length = Math.hypot(b.x - a.x, b.z - a.z);
