@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from './config.json' with { type: 'json' };
-import { createWorld, createCar } from './car.js';
+import { createWorld, createCar, rotate } from './car.js';
 import { roadEdges } from './track.js';
 import { fitCamera, drag } from './view.js';
 import { createBest } from './best.js';
 import { createRace, needsRespawn, formatTime } from './race.js';
 import { readInput, isShortcut } from './input.js';
+import { sense, think } from './brain.js';
+import { createProgress } from './progress.js';
 
 import { buildCircuit } from './circuit.js';
 import { buildCarModel, showFlame } from './model.js';
@@ -18,8 +20,12 @@ const DRIVE_KEYS = new Set([
 
 async function main() {
   await RAPIER.init();
-  const world = createWorld(RAPIER, cfg);
-  const car = createCar(RAPIER, world, cfg);
+  // A ghost car drives the same as any other when it is alone, and matches training.
+  let world = createWorld(RAPIER, cfg);
+  let car = createCar(RAPIER, world, cfg, { ghost: true });
+  const driver = createProgress(() => localStorage, cfg).load().best;
+  let watching = false;
+  let still = 0; // seconds the watched car has been going nowhere
   const race = createRace(cfg.track, cfg.start);
   const best = createBest(() => localStorage, 'booster-car-best-oval');
 
@@ -41,6 +47,7 @@ async function main() {
     if (isShortcut(e)) return keys.clear();
     if (!DRIVE_KEYS.has(e.code)) return;
     e.preventDefault();
+    if (watching) watch(false); // a drive key takes the wheel back
     if (e.code === 'KeyR' && !e.repeat) respawn();
     if (e.code === 'Enter' && !e.repeat) restart();
     keys.add(e.code);
@@ -98,7 +105,45 @@ async function main() {
   function restart() {
     race.restart();
     finishBox.hidden = true;
+    still = 0;
+    // The driver only repeats its trained run in a world as new as the one it trained in.
+    if (watching) {
+      world.free();
+      world = createWorld(RAPIER, cfg);
+      car = createCar(RAPIER, world, cfg, { ghost: true });
+    }
     respawn();
+  }
+
+  const watchButton = document.getElementById('watch');
+  watchButton.disabled = !driver;
+  if (!driver) watchButton.title = 'Train a driver first';
+  watchButton.addEventListener('click', () => {
+    watchButton.blur(); // or Space would press it again
+    watch(!watching);
+  });
+
+  function watch(on) {
+    watching = on;
+    watchButton.textContent = on ? 'Stop watching' : 'Watch evolved driver';
+    restart();
+  }
+
+  // The watched run starts over when it ends: finished, crashed or stuck.
+  function judge() {
+    still = Math.abs(car.speed()) < cfg.evolve.stallDistance ? still + cfg.dt : 0;
+    const flipped = rotate(car.body.rotation(), { x: 0, y: 1, z: 0 }).y < 0.2;
+    if (race.finished) {
+      const lap = race.time;
+      restart();
+      finishBox.textContent = `The evolved driver finished in ${formatTime(lap)}.`;
+      finishBox.hidden = false;
+    } else if (
+      needsRespawn(cfg, car.body.translation()) || flipped ||
+      still >= cfg.evolve.stallSeconds || race.time >= cfg.evolve.maxSeconds
+    ) {
+      restart();
+    }
   }
 
   function step(input) {
@@ -107,7 +152,8 @@ async function main() {
     world.step();
     const after = car.body.translation();
     const wasFinished = race.finished;
-    race.update(before, after, cfg.dt, input.throttle !== 0 || input.jump || input.rear);
+    race.update(before, after, cfg.dt, watching || input.throttle !== 0 || input.jump || input.rear);
+    if (watching) return judge(); // its laps never count as the player's
     if (race.finished && !wasFinished) finish();
     if (needsRespawn(cfg, after)) respawn();
   }
@@ -136,7 +182,7 @@ async function main() {
     pending += elapsed;
     const input = readInput(keys);
     while (pending >= cfg.dt) {
-      step(input);
+      step(watching ? think(driver.genome, sense(car, cfg), cfg) : input);
       pending -= cfg.dt;
     }
     sync();

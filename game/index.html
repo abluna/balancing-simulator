@@ -15,6 +15,9 @@
     #fuel div { height: 100%; background: #ffa62b; }
     #time { font-size: 28px; font-variant-numeric: tabular-nums; }
     #finish { top: 20%; left: 50%; transform: translateX(-50%); font-size: 18px; white-space: nowrap; }
+    button { font: inherit; color: #fff; background: #333b4a; border: 0; border-radius: 4px; padding: 3px 10px; margin: 8px 0 2px; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    a { color: #ffc043; }
     #error { top: 50%; left: 50%; transform: translate(-50%, -50%); }
   </style>
   <script type="importmap">
@@ -34,6 +37,8 @@
     <div><span id="speed">0</span> km/h</div>
     <div>Fuel</div>
     <div id="fuel"><div></div></div>
+    <button id="watch">Watch evolved driver</button>
+    <div><a href="train.html">Train drivers</a></div>
   </div>
   <div class="panel" id="help">
     <b>W S</b> drive / brake &nbsp; <b>A D</b> steer<br>
