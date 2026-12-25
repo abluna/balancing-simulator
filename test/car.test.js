@@ -2,7 +2,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
-import { createWorld, createCar, rotate, wheelThrottles, NO_INPUT } from '../game/car.js';
+import { createWorld, createCar, rotate, wheelThrottles, sideThrottles, NO_INPUT } from '../game/car.js';
 import { readInput, isShortcut, takesWheel } from '../game/input.js';
 
 before(() => RAPIER.init());
@@ -82,6 +82,34 @@ test('arrow tilts go the right way in the air', () => {
   }
 });
 
+test('side boosters slide a flying car sideways without tipping or turning it', () => {
+  for (const slide of [1, -1]) {
+    const { world, car } = setup();
+    car.body.setTranslation({ x: 0, y: 20, z: 0 }, true);
+    run(world, car, { slide }, 0.5);
+    assert.ok(car.body.linvel().x * slide > 3, `${car.body.linvel().x}`);
+    assert.ok(up(car).y > 0.999);
+    assert.ok(Math.abs(forward(car).x) < 0.01);
+    assert.ok(car.fuel < cfg.boost.fuel);
+  }
+});
+
+test('side boosters swing the nose of a flying car, without pushing it anywhere', () => {
+  const { world, car } = setup();
+  car.body.setTranslation({ x: 0, y: 20, z: 0 }, true);
+  run(world, car, { yaw: 1 }, 0.4);
+  assert.ok(forward(car).x > 0.1, 'nose to the left');
+  assert.ok(Math.abs(car.body.linvel().x) < 0.5);
+});
+
+test('each side booster pushes away from its own side', () => {
+  const sides = (input) => sideThrottles({ ...NO_INPUT, ...input }).map((u) => u + 0); // no -0
+  assert.deepEqual(sides({}), [0, 0, 0, 0]);
+  assert.deepEqual(sides({ slide: 1 }), [0, 1, 0, 1], 'left: the right-hand pair');
+  assert.deepEqual(sides({ yaw: 1 }), [0, 1, 1, 0]);
+  assert.deepEqual(sides({ slide: 1, yaw: 1 }), [0, 1, 0, 0], 'never above full');
+});
+
 test('tilt still steers the car while jumping', () => {
   assert.deepEqual(wheelThrottles({ ...NO_INPUT, jump: true, pitch: 1 }, 0.25), [0.75, 0.75, 1, 1]);
   assert.deepEqual(wheelThrottles({ ...NO_INPUT, roll: -1 }, 0.25), [0, 0.25, 0, 0.25]);
@@ -93,9 +121,10 @@ test('empty tank stops the boosters; it refills only on the ground', () => {
   car.fuel = 0;
   car.body.setTranslation({ x: 0, y: 30, z: 0 }, true);
   car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-  run(world, car, { jump: true, rear: true }, 0.5);
+  run(world, car, { jump: true, rear: true, slide: 1 }, 0.5);
   assert.deepEqual(car.wheelBoost, [0, 0, 0, 0]);
   assert.equal(car.rearBoost, 0);
+  assert.deepEqual(car.sideBoost, [0, 0, 0, 0]);
   assert.ok(car.body.linvel().y < -4);
   run(world, car, {}, 0.5);
   assert.equal(car.fuel, 0);
@@ -106,8 +135,9 @@ test('empty tank stops the boosters; it refills only on the ground', () => {
 });
 
 test('keys map to car input', () => {
-  const input = readInput(new Set(['KeyW', 'KeyD', 'Space', 'ArrowLeft', 'ShiftRight']));
-  assert.deepEqual(input, { throttle: 1, steer: -1, jump: true, pitch: 0, roll: -1, rear: true });
+  const input = readInput(new Set(['KeyW', 'KeyD', 'KeyQ', 'Space', 'ArrowLeft', 'ShiftRight']));
+  assert.deepEqual(input, { throttle: 1, steer: -1, jump: true, pitch: 0, roll: -1, slide: 1, yaw: 0, rear: true });
+  assert.equal(readInput(new Set(['KeyE'])).slide, -1);
 });
 
 

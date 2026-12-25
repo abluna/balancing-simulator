@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from './config.json' with { type: 'json' };
-import { roadEdges } from './track.js';
+import { outline } from './track.js';
 import { controlCamera } from './controls.js';
 import { formatTime } from './race.js';
 import { draw, advance, createDrivers } from './evolve.js';
@@ -28,11 +28,10 @@ async function main() {
   document.body.prepend(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(cfg.camera.fov, 1, 1, 2000);
+  const camera = new THREE.PerspectiveCamera(cfg.camera.fov, 1, cfg.camera.near, 2000);
   const { sun } = buildCircuit(scene);
-  const outline = roadEdges(cfg.track).flat().map(({ x, z }) => ({ x, y: 0, z }));
 
-  const aim = controlCamera(renderer.domElement, camera, sun, outline, cfg);
+  const aim = controlCamera(renderer.domElement, camera, sun, outline(cfg.track), cfg);
 
   function resize() {
     renderer.setSize(innerWidth, innerHeight);
@@ -168,18 +167,19 @@ async function main() {
   drawChart();
 
   const WHY = { hit: 'touched a wall', off: 'left the track', flipped: 'flipped over', stalled: 'stuck', timeout: 'out of time', finished: 'finished' };
-  const boosters = [...el('boosters').querySelectorAll('.booster')]; // wheel order, then rear
+  const boosters = [...el('boosters').querySelectorAll('.booster')]; // under the wheels, rear, then beside the wheels
   const TURNS = { left: '⬅ Turning left', right: 'Turning right ➡', straight: '⬆ Going straight' };
   const PACES = { 'speeding up': '▲ Speeding up', 'slowing down': '▼ Slowing down', steady: '● Steady speed' };
   function showControls({ input, stopped, accel, car }) {
-    const firing = [...car.wheelBoost, car.rearBoost].map((u) => u > 0);
+    const amounts = [...car.wheelBoost, car.rearBoost, ...car.sideBoost];
+    const firing = amounts.map((u) => u > 0);
     boosters.forEach((shape, i) => {
       shape.classList.toggle('on', firing[i]);
       // Brighter for more throttle.
-      shape.style.fillOpacity = firing[i] ? 0.25 + 0.75 * [...car.wheelBoost, car.rearBoost][i] : 1;
+      shape.style.fillOpacity = firing[i] ? 0.25 + 0.75 * amounts[i] : 1;
     });
     const count = firing.filter(Boolean).length;
-    el('firing').textContent = count === 0 ? 'No boosters firing' : `${count} of 5 boosters firing`;
+    el('firing').textContent = count === 0 ? 'No boosters firing' : `${count} of ${amounts.length} boosters firing`;
     const { turn, pace } = motion(input, accel);
     el('turn').textContent = TURNS[turn];
     el('pace').textContent = PACES[pace];
@@ -218,7 +218,7 @@ async function main() {
       solid = leader;
     }
     runners.forEach(({ car }, i) => {
-      const { group, wheels, wheelFlames, rearFlame } = models[i];
+      const { group, wheels, wheelFlames, sideFlames, rearFlame } = models[i];
       group.position.copy(car.body.translation());
       group.quaternion.copy(car.body.rotation());
       wheels.forEach((wheel, w) => {
@@ -226,6 +226,7 @@ async function main() {
         wheel.rotation.y = car.vehicle.wheelSteering(w) ?? 0;
         wheel.children[0].rotation.x = car.vehicle.wheelRotation(w) ?? 0;
         showFlame(wheelFlames[w], i === leader ? car.wheelBoost[w] : 0);
+        showFlame(sideFlames[w], i === leader ? car.sideBoost[w] : 0);
       });
       showFlame(rearFlame, i === leader ? car.rearBoost : 0);
     });

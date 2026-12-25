@@ -1,10 +1,12 @@
 // The evolved driver: what it senses, and the small network that turns that into
 // input for the car. No DOM here.
 import { rotate, carWidth, NO_INPUT } from './car.js';
-import { obstacleBoxes, jumpWalls, roadDistance, pointAt, lapLength, radians } from './track.js';
+import { obstacleBoxes, jumpWalls, pointAt, lapLength, radians } from './track.js';
 
 const BOOSTERS = 4;
-const OUTPUTS = 3 + BOOSTERS; // throttle, steering, rear booster, then each wheel booster in wheel order
+const SIDE_OUTPUTS = 2; // how far to slide and to swing the nose, which the four side boosters share out
+// Throttle, steering, rear booster, each wheel booster in wheel order, then slide and yaw.
+const OUTPUTS = 3 + BOOSTERS + SIDE_OUTPUTS;
 // What reads as 1 for each sense.
 const SIDEWAYS_SCALE = 10; // m/s
 const CLIMB_SCALE = 10; // m/s
@@ -18,6 +20,9 @@ export const inputCount = ({ evolve }) => evolve.rayAngles.length * 2 + 13;
 
 export const genomeLength = (cfg) =>
   (inputCount(cfg) + 1) * cfg.evolve.hidden + (cfg.evolve.hidden + 1) * OUTPUTS;
+
+/** How many weights, at the end of a genome, work the side boosters. */
+export const sideWeights = ({ evolve }) => SIDE_OUTPUTS * (evolve.hidden + 1);
 
 /** Where the rear booster's weights start and end; at zero it never fires. */
 export function rearWeights(cfg) {
@@ -72,14 +77,13 @@ function solids(track) {
 // rays miss, or a wall right across the road, which they mistake for a barrier.
 function jumpAhead(cfg, s) {
   const { track } = cfg;
-  const lap = lapLength(track.oval);
+  const lap = lapLength(track);
   const wrap = (d) => ((d % lap) + lap) % lap;
   return Math.min(
     Infinity,
     ...jumpWalls(track, carWidth(cfg)).map((w) => wrap(w.at - s)),
     ...track.hazards.map((h) => {
-      const start = roadDistance(track.oval, { x: h.x, z: h.z0 });
-      return wrap(s - start) < h.z1 - h.z0 ? 0 : wrap(start - s);
+      return wrap(s - h.at) < h.length ? 0 : wrap(h.at - s);
     }),
   );
 }
@@ -95,8 +99,8 @@ export function sense(car, cfg) {
   const spin = car.body.angvel();
   const about = (axis) => spin.x * axis.x + spin.y * axis.y + spin.z * axis.z;
   const heading = Math.atan2(forward.x, forward.z);
-  const s = roadDistance(track.oval, p);
-  const target = pointAt(track.oval, s + evolve.lookahead);
+  const s = car.at;
+  const target = pointAt(track, s + evolve.lookahead);
   const turn = Math.atan2(target.x - p.x, target.z - p.z) - heading;
   const hits = evolve.rayAngles.map((a) =>
     rayHit(solids(track), p, heading + radians(a), evolve.rayRange),
@@ -136,15 +140,19 @@ export function layers(genome, inputs, cfg) {
 export function think(genome, inputs, cfg, capture) {
   const pass = layers(genome, inputs, cfg);
   capture?.(pass);
-  const [throttle, steer, rear, ...lift] = pass.outputs;
+  const [throttle, steer, rear, ...rest] = pass.outputs;
+  const [slide, yaw] = rest.slice(BOOSTERS);
   const burn = (u) => Math.min(1, Math.max(0, u * cfg.evolve.boosterGain));
+  const push = (u) => Math.sign(u) * burn(Math.abs(u) - cfg.evolve.sideReserve);
   return {
     ...NO_INPUT,
     throttle: throttle > 0.3 ? 1 : throttle < -0.3 ? -1 : 0,
     steer,
     // Speed is easy to misuse, so this one takes a stronger wish to fire.
     rear: burn(rear - cfg.evolve.rearReserve),
-    wheels: lift.map(burn),
+    wheels: rest.slice(0, BOOSTERS).map(burn),
+    slide: push(slide),
+    yaw: push(yaw),
   };
 }
 
@@ -156,7 +164,7 @@ export function think(genome, inputs, cfg, capture) {
  */
 export function coordinate(point, { evolve }) {
   const size = evolve.hidden + 1;
-  const first = point.length - BOOSTERS * size;
+  const first = point.length - (BOOSTERS + SIDE_OUTPUTS) * size;
   const t = evolve.boosterTrim;
   const mix = [
     [1, t, t, t],

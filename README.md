@@ -19,10 +19,13 @@ You need a recent browser (Chrome 123+, Safari 17.2+, Firefox 138+) and, for the
 
 ## Booster car game
 
-A 3D car with a booster at the back and one beside each wheel. Race one lap of an oval against the clock, seen from above or from the driver's seat: a ramp
-jump over a gap, a wall to hop, and half walls and posts to weave round. Take the five checkpoints in order
-(the next one is yellow). Falling into the gap or touching down off the road puts you back at your last
-checkpoint while the clock keeps running. Your best time is saved in the browser.
+Race a 3D booster car around an 846 m figure-eight, seen from above or from the driver's seat.
+Follow the yellow gate through nine checkpoints in order. Drive straight through the flat crossing
+on both passes. The arrows point along your route. Jump the 8 m and 12 m gaps and three full-width
+walls, and weave past eight half walls and posts. Get ready to jump again soon after the first landing.
+
+Falling into either gap or touching down off the road returns you to your last checkpoint while
+the clock keeps running. The browser saves your best figure-eight time separately from oval times.
 
 ```bash
 npm install
@@ -37,6 +40,7 @@ Then open http://localhost:8000/game/.
 | `A` `D` | Steer |
 | `Space` | Jump (all four wheel boosters) |
 | `Shift` | Rear booster |
+| `Q` `E` | Side boosters: slide left or right, on the ground or in the air |
 | Arrows | Tilt: up/down for nose down/up, left/right to roll |
 | `R` | Respawn at the last checkpoint |
 | `Enter` | Restart the race |
@@ -51,9 +55,9 @@ and the track layout are in `game/config.json`.
 
 ### Training a driver
 
-At http://localhost:8000/game/train.html, 40 cars at a time learn to drive the track with a small neural
-network. Press **Max** for full speed; a first lap usually takes a minute or two, and training is saved in
-the browser. Back in the game, **Watch evolved driver** replays the best one. In the driver's view a panel
+At http://localhost:8000/game/train.html, 100 cars at a time learn to drive the track with a small neural
+network. Press **Max** for full speed. Each run has a three-minute limit in simulated time.
+The browser keeps learned weights across track changes and clears scores from the old layout. Back in the game, **Watch evolved driver** replays the best one. In the driver's view a panel
 shows what the network senses and which controls it is using.
 
 ## Controls

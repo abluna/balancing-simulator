@@ -1,137 +1,113 @@
-// Track geometry, built from the `track` section of config.json. The physics and
-// the drawing are both made from these. Headings are degrees from +z towards +x.
-
+// Metres from the +z crossing. The second lobe mirrors the first across x = -z.
+// Headings are degrees from +z towards +x.
 export const radians = (degrees) => (degrees * Math.PI) / 180;
+export const lapLength = ({ radius }) => radius * (4 + 3 * Math.PI);
+const wrap = (s, lap) => ((s % lap) + lap) % lap;
 
-/**
- * Centre line of the oval as a closed loop: two straights along z joined by
- * half circles. It runs up x - radius and back down x + radius.
- */
-export function ovalPath({ x, z0, z1, radius, bendSegments }) {
-  const bend = (z, turn) =>
-    Array.from({ length: bendSegments + 1 }, (_, i) => {
-      const a = (Math.PI * i) / bendSegments;
-      return { x: x - turn * radius * Math.cos(a), z: z + turn * radius * Math.sin(a) };
-    });
-  return [...bend(z1, 1), ...bend(z0, -1)];
+export const lapChange = (from, to, lap) => wrap(to - from + lap / 2, lap) - lap / 2;
+
+export function pointAt(track, s, offset = 0) {
+  const { radius: r, crossingZ } = track;
+  const half = lapLength(track) / 2;
+  const second = wrap(s, 2 * half) >= half;
+  const d = wrap(s, half);
+  const a = Math.max(0, Math.min(1.5 * Math.PI, (d - r) / r));
+  let x = d > half - r ? half - d : r * (1 - Math.cos(a));
+  let z = d < r ? d : r * (1 + Math.sin(a));
+  if (second) [x, z] = [-z, -x];
+  const yaw = second ? -Math.PI / 2 - a : a;
+  return { x: x + offset * Math.cos(yaw), z: crossingZ + z - offset * Math.sin(yaw),
+    heading: yaw * 180 / Math.PI, at: wrap(s, 2 * half) };
 }
 
-/** Length of one lap along the centre line. */
-export const lapLength = ({ z0, z1, radius }) => 2 * (z1 - z0) + 2 * Math.PI * radius;
-
-/**
- * How far round the centre line p is, from the (x - radius, z0) corner: up that
- * straight, round the far bend, down the other straight and round the near bend.
- */
-export function roadDistance(oval, p) {
-  const { x, z0, z1, radius } = oval;
-  const straight = z1 - z0;
-  const half = Math.PI * radius;
-  if (p.z > z1) return straight + radius * Math.atan2(p.z - z1, x - p.x);
-  if (p.z < z0) return 2 * straight + half + radius * Math.atan2(z0 - p.z, p.x - x);
-  if (p.x < x) return p.z - z0;
-  return straight + half + (z1 - p.z);
+// Both straights and the radial projection on each 270 degree arc. A previous
+// position restricts projection to the local road, even out on the wrong exit.
+function project(track, p, previous) {
+  const { radius: r, width } = track;
+  const lap = lapLength(track);
+  const x = p.x, z = p.z - track.crossingZ;
+  let distance = Infinity, at = previous;
+  function consider(s, away) {
+    if (previous != null && (away > width / 2 || Math.abs(lapChange(previous, s, lap)) > r)) return;
+    if (away < distance) {
+      distance = away;
+      at = wrap(s, lap);
+    }
+  }
+  function lobe(u, v, start) {
+    const d = Math.max(-r, Math.min(r, v));
+    consider(start + d, Math.hypot(u, v - d));
+    const angle = wrap(Math.atan2(v - r, r - u), 2 * Math.PI);
+    if (angle <= 1.5 * Math.PI) {
+      consider(start + r * (1 + angle), Math.abs(Math.hypot(u - r, v - r) - r));
+    }
+  }
+  lobe(x, z, 0);
+  lobe(-z, -x, lap / 2);
+  return { at, distance };
 }
 
-/** The centre-line point s metres round; s wraps both ways. */
-export function pointAt(oval, s) {
-  const { x, z0, z1, radius } = oval;
-  const straight = z1 - z0;
-  const half = Math.PI * radius;
-  const lap = lapLength(oval);
-  let d = ((s % lap) + lap) % lap;
-  if (d < straight) return { x: x - radius, z: z0 + d };
-  d -= straight;
-  if (d < half) return { x: x - radius * Math.cos(d / radius), z: z1 + radius * Math.sin(d / radius) };
-  d -= half;
-  if (d < straight) return { x: x + radius, z: z1 - d };
-  d -= straight;
-  return { x: x + radius * Math.cos(d / radius), z: z0 - radius * Math.sin(d / radius) };
+export const roadDistance = (track, p, previous) => project(track, p, previous).at;
+export const clearance = (track, p) => project(track, p).distance - track.width / 2;
+export const offRoad = (track, p) => p.y < track.offRoadBelow && clearance(track, p) > 0;
+export const checkpoints = track => track.checkpoints.map(s => pointAt(track, s));
+export const jumpWalls = (track, carWidth) => track.walls.filter(w => track.width - w.width < carWidth);
+
+const gapCache = new WeakMap();
+export function gaps(track) {
+  if (!gapCache.has(track)) {
+    gapCache.set(track, track.hazards.map(h => ({
+      ...pointAt(track, h.at + h.length / 2), ...h, width: track.width,
+    })));
+  }
+  return gapCache.get(track);
 }
 
-/** True if a car at p is down on the ground outside the road. */
-export function offRoad({ oval, width, offRoadBelow }, p) {
-  const nearest = Math.max(oval.z0, Math.min(oval.z1, p.z));
-  const fromCentreLine = Math.abs(Math.hypot(p.x - oval.x, p.z - nearest) - oval.radius);
-  return p.y < offRoadBelow && fromCentreLine > width / 2;
+// Each strip stops at the junction square. Its ends are also the barrier ends.
+export function roadEdges(track, span = track.width) {
+  const { radius, bendSegments } = track;
+  const half = lapLength(track) / 2;
+  const arc = half - 2 * radius;
+  const stations = [span / 2, ...Array.from({ length: bendSegments + 1 },
+    (_, i) => radius + arc * i / bendSegments), half - span / 2];
+  return [0, half].map(start => [1, -1].map(side =>
+    stations.map(s => pointAt(track, start + s, side * span / 2))));
 }
 
-/** Walls too wide for a car to get past on the ground, with how far round the lap they are. */
-export const jumpWalls = (track, carWidth) =>
-  track.walls
-    .filter((w) => track.width - w.width < carWidth)
-    .map((w) => ({ at: roadDistance(track.oval, w), height: w.height }));
+export const outline = track => roadEdges(track).flat(2).map(({ x, z }) => ({ x, y: 0, z }));
 
-/** The two edges of the road, as mitred corner points along the centre line. */
-export function roadEdges({ oval, width }) {
-  const path = ovalPath(oval);
-  const n = path.length;
-  const normal = (a, b) => {
-    const length = Math.hypot(b.x - a.x, b.z - a.z);
-    return { x: (b.z - a.z) / length, z: -(b.x - a.x) / length };
-  };
-  return [1, -1].map((side) =>
-    path.map((p, i) => {
-      const before = normal(path[(i + n - 1) % n], p);
-      const after = normal(p, path[(i + 1) % n]);
-      const reach = (side * width) / 2 / (1 + before.x * after.x + before.z * after.z);
-      return { x: p.x + (before.x + after.x) * reach, z: p.z + (before.z + after.z) * reach };
-    }),
-  );
-}
-
-/** Every solid thing on the track as a box: centre, half sizes, pitch about x and yaw about y. */
 export function obstacleBoxes(track) {
-  return boxes(track).map((box) => ({
-    ...box,
-    // For casting rays at it: its turn, and how far it reaches from its centre.
-    sin: Math.sin(box.yaw),
-    cos: Math.cos(box.yaw),
-    reach: Math.hypot(box.half.x, box.half.z) + 1e-9,
-  }));
+  const { rampThickness, walls, barrier } = track;
+  const boxes = [];
+  function add(kind, p, y, width, height, depth, yaw, pitch = 0) {
+    boxes.push({ kind, center: { x: p.x, y, z: p.z },
+      half: { x: width / 2, y: height / 2, z: depth / 2 }, yaw, pitch,
+      sin: Math.sin(yaw), cos: Math.cos(yaw), reach: Math.hypot(width, depth) / 2 + 1e-9 });
+  }
+  for (const { at, length, ramp, height } of track.hazards) {
+    for (const side of [1, -1]) {
+      const slope = side * Math.atan2(height, ramp);
+      const end = side === 1 ? at : at + length;
+      const p = pointAt(track, end - side * ramp / 2 + rampThickness / 2 * Math.sin(slope));
+      add('ramp', p, (height - rampThickness * Math.cos(slope)) / 2,
+        track.width - barrier.thickness, rampThickness, Math.hypot(ramp, height), radians(p.heading), -slope);
+    }
+  }
+  for (const w of walls) {
+    const p = pointAt(track, w.at, w.offset);
+    add('wall', p, w.height / 2, w.width, w.height, w.depth, radians(p.heading));
+  }
+  for (const edge of roadEdges(track).flat()) {
+    for (let i = 1; i < edge.length; i++) {
+      const a = edge[i - 1], b = edge[i];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      add('barrier', { x: a.x + dx / 2, z: a.z + dz / 2 }, barrier.height / 2,
+        barrier.thickness, barrier.height, Math.hypot(dx, dz), Math.atan2(dx, dz));
+    }
+  }
+  return boxes;
 }
 
-function boxes(track) {
-  const { rampThickness, ramps, walls, barrier } = track;
-  const rampBoxes = ramps.map(({ x, width, z0, z1, y0, y1 }) => {
-    // The box's top face runs from (z0, y0) to (z1, y1).
-    const slope = Math.atan2(y1 - y0, z1 - z0);
-    const down = rampThickness / 2;
-    return {
-      kind: 'ramp',
-      center: {
-        x,
-        y: (y0 + y1) / 2 - down * Math.cos(slope),
-        z: (z0 + z1) / 2 + down * Math.sin(slope),
-      },
-      half: { x: width / 2, y: down, z: Math.hypot(z1 - z0, y1 - y0) / 2 },
-      pitch: -slope,
-      yaw: 0,
-    };
-  });
-  const wallBoxes = walls.map(({ x, z, width, height, depth }) => ({
-    kind: 'wall',
-    center: { x, y: height / 2, z },
-    half: { x: width / 2, y: height / 2, z: depth / 2 },
-    pitch: 0,
-    yaw: 0,
-  }));
-  const barrierBoxes = roadEdges(track).flatMap((edge) =>
-    edge.map((a, i) => {
-      const b = edge[(i + 1) % edge.length];
-      return {
-        kind: 'barrier',
-        center: { x: (a.x + b.x) / 2, y: barrier.height / 2, z: (a.z + b.z) / 2 },
-        half: { x: barrier.thickness / 2, y: barrier.height / 2, z: Math.hypot(b.x - a.x, b.z - a.z) / 2 },
-        pitch: 0,
-        yaw: Math.atan2(b.x - a.x, b.z - a.z),
-      };
-    }),
-  );
-  return [...rampBoxes, ...wallBoxes, ...barrierBoxes];
-}
-
-/** Quaternion for a yaw about y applied after a pitch about x. */
 export function orientation(yaw, pitch = 0) {
   const [sy, cy] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
   const [sp, cp] = [Math.sin(pitch / 2), Math.cos(pitch / 2)];

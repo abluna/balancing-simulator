@@ -48,6 +48,6 @@ test('one captured forward pass leaves the held controls unchanged', () => {
   assert.deepEqual(decision, think(genome, inputs, cfg));
   assert.deepEqual(captured, [layers(genome, inputs, cfg)]);
   assert.equal(captured[0].hidden.length, 10);
-  assert.equal(captured[0].outputs.length, 7);
+  assert.equal(captured[0].outputs.length, 9);
   assert.equal(captured[0].outputs[1], decision.steer);
 });

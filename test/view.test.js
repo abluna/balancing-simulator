@@ -2,16 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Vector3 } from 'three';
 import cfg from '../game/config.json' with { type: 'json' };
-import { roadEdges } from '../game/track.js';
+import { outline } from '../game/track.js';
 import { fitCamera, drag, zoom, pan } from '../game/view.js';
 
-const points = roadEdges(cfg.track).flat().map((p) => ({ x: p.x, y: 0, z: p.z }));
+const points = outline(cfg.track);
 
 test('the whole track is on screen in wide and tall windows', () => {
   const angles = [{}, { yaw: 37, elevation: cfg.camera.minElevation }, { yaw: -140, elevation: cfg.camera.maxElevation }];
   for (const [aspect, angle] of [0.5, 0.75, 1, 16 / 9, 2.5].flatMap((a) => angles.map((g) => [a, g]))) {
     const { position, target } = fitCamera(points, { ...cfg.camera, ...angle }, aspect);
-    const camera = new PerspectiveCamera(cfg.camera.fov, aspect, 1, 2000);
+    const camera = new PerspectiveCamera(cfg.camera.fov, aspect, cfg.camera.near, 2000);
     camera.position.copy(position);
     camera.lookAt(target.x, target.y, target.z);
     camera.updateMatrixWorld();
@@ -66,5 +66,5 @@ test('panning moves the ground with the mouse, and stops at the track', () => {
   const down = onScreen(pan(view, 0, 50, look(view), 900, points), spot);
   assert.ok(down.y < -0.05 && Math.abs(down.x) < 1e-6, `${down.x} ${down.y}`);
   const lost = look(pan(view, 1e7, 1e7, look(view), 900, points)).target;
-  assert.ok(lost.x >= -7.1 && lost.x <= 67.1 && lost.z >= -57.1 && lost.z <= 137.1);
+  assert.ok(Math.abs(lost.x) <= 133 && Math.abs(lost.z - 20) <= 133);
 });

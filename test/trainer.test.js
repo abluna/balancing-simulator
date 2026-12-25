@@ -2,18 +2,19 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
-import { genomeLength } from '../game/brain.js';
-import { lapLength } from '../game/track.js';
+import { genomeLength, sense } from '../game/brain.js';
+import { lapChange, lapLength, pointAt, radians, orientation } from '../game/track.js';
 import { draw, breed, learn, freshSearch, createDrivers } from '../game/evolve.js';
 import { createRound } from '../game/trainer.js';
 
+const at = (s, y = .85, offset = 0) => ({ ...pointAt(cfg.track, s, offset), y });
 before(() => RAPIER.init());
 
 // A network that ignores its senses and holds the given output biases.
 function constant({ throttle = 0, steer = 0, rear = 0, wheels = [0, 0, 0, 0] }) {
   const genome = new Array(genomeLength(cfg)).fill(0);
   // Output biases end each block of 11.
-  [throttle, steer, rear, ...wheels].forEach((bias, i) => (genome[genome.length - 1 - 11 * (6 - i)] = bias));
+  [throttle, steer, rear, ...wheels].forEach((bias, i) => (genome[genome.length - 1 - 11 * (8 - i)] = bias));
   return genome;
 }
 
@@ -74,29 +75,38 @@ test('a driver repeats its run whoever else is on the track', () => {
   assert.ok(Math.abs(alone - crowded) < 1e-6, `${alone} against ${crowded}`);
 });
 
-test('a few rounds of breeding beat the first', () => {
-  const short = { ...cfg, evolve: { ...cfg.evolve, maxSeconds: 20, population: 12 } };
-  let search = freshSearch(short);
-  const best = [];
-  for (let n = 0; n < 6; n++) {
-    const steps = draw(search, n, short.evolve);
-    const scores = run(breed(search, steps, short), short).runners.map((r) => r.score);
-    best.push(Math.max(...scores));
-    search = learn(search, steps, scores);
+test('later rounds of breeding beat the first ones, whatever the seed', () => {
+  const mean = (values) => values.reduce((a, b) => a + b) / values.length;
+  for (const seed of [2, 3, 4]) {
+    const short = { ...cfg, evolve: { ...cfg.evolve, maxSeconds: 20, population: 12, seed } };
+    let search = freshSearch(short);
+    const best = [];
+    // One round is mostly luck, so compare three with three.
+    for (let n = 0; n < 10; n++) {
+      const steps = draw(search, n, short.evolve);
+      const scores = run(breed(search, steps, short), short).runners.map((r) => r.score);
+      best.push(Math.max(...scores));
+      search = learn(search, steps, scores);
+    }
+    assert.ok(mean(best.slice(-3)) > mean(best.slice(0, 3)), `seed ${seed}: ${best}`);
   }
-  assert.ok(best[5] > best[0], `${best}`);
 });
 
 test('flying over the infield earns nothing, even back over the road', () => {
   const round = createRound(RAPIER, cfg, [constant({ throttle: 5 })]);
   const [runner] = round.runners;
   const flyTo = (x) => {
-    runner.car.body.setTranslation({ x, y: 3, z: 45 }, true);
+    runner.car.body.setTranslation({ x, y: 3, z: 83 }, true);
     round.step();
   };
+  for (let z = 0; z < 83; z += 3) {
+    runner.car.body.setTranslation({ x: 0, y: 5, z }, true);
+    round.step();
+  }
   flyTo(0);
+  assert.ok(runner.distance > 85);
   const before = runner.distance;
-  for (let x = 2; x <= 60; x += 2) flyTo(x);
+  for (let x = 2; x <= 126; x += 2) flyTo(x);
   assert.ok(runner.distance - before < 5, `${before} became ${runner.distance}`);
 });
 
@@ -125,21 +135,22 @@ function put(position, config = cfg) {
   const round = createRound(RAPIER, config, [constant({})]);
   const [runner] = round.runners;
   round.step();
+  runner.car.reset({ heading: 0, ...position });
   runner.car.body.setTranslation(position, true);
   round.step();
   return runner.stopped;
 }
 
 test('touching a wall or a barrier is an instant fail', () => {
-  assert.equal(put({ x: -3.5, y: 0.85, z: 83.9 }), 'hit', 'nose on the half wall');
-  assert.equal(put({ x: 5.7, y: 0.85, z: 3 }), 'hit', 'wheels on a barrier');
-  assert.equal(put({ x: 60, y: 1.7, z: 55 }), 'hit', 'clipping the top of the jump wall');
+  assert.equal(put(at(120.98, .85, -3.5)), 'hit', 'nose on the half wall');
+  assert.equal(put({ x: 5.7, y: 0.85, z: -3 }), 'hit', 'wheels on a barrier');
+  assert.equal(put(at(390, 1.7)), 'hit', 'clipping the top of the jump wall');
 });
 
 test('passing close, or well over a wall, is no fail', () => {
-  assert.equal(put({ x: 5.3, y: 0.85, z: 3 }), null);
-  assert.equal(put({ x: -3.5, y: 0.85, z: 83 }), null);
-  assert.equal(put({ x: 60, y: 3, z: 55 }), null);
+  assert.equal(put({ x: 5.3, y: 0.85, z: -3 }), null);
+  assert.equal(put(at(120, .85, -3.5)), null);
+  assert.equal(put(at(390, 3)), null);
 });
 
 test('leaving the track is a fail even from above', () => {
@@ -147,15 +158,16 @@ test('leaving the track is a fail even from above', () => {
 });
 
 test('a ramp can be driven on', () => {
-  assert.equal(put({ x: 0, y: 2, z: 30 }), null);
+  assert.equal(put({ x: 0, y: 2, z: 45 }), null);
 });
 
 // The score of a car held at a spot just short of the wall to jump, for one step.
 function nearJump({ y = 0.82, pitch = 0, wheels }) {
   const round = createRound(RAPIER, cfg, [constant({ wheels })]);
   const [{ car }] = round.runners;
-  car.body.setTranslation({ x: 60, y, z: 60 }, true);
-  car.body.setRotation({ x: 0, y: Math.cos(pitch / 2), z: Math.sin(pitch / 2), w: 0 }, true);
+  car.reset(at(385));
+  car.body.setTranslation(at(385, y), true);
+  car.body.setRotation(orientation(radians(at(385).heading), pitch), true);
   round.step();
   return round.runners[0].jumping;
 }
@@ -203,7 +215,7 @@ test('no unfinished run can outscore a finished lap', () => {
 
 test('a finished lap is scored on its time alone', () => {
   // One gate just ahead of the start makes a very short lap.
-  const gate = { x: 0, z: -5, heading: 0 };
+  const gate = lapLength(cfg.track) - 25;
   const config = { ...cfg, track: { ...cfg.track, checkpoints: [gate] } };
   const round = createRound(RAPIER, config, [constant({ throttle: 5 })]);
   const [runner] = round.runners;
@@ -211,7 +223,7 @@ test('a finished lap is scored on its time alone', () => {
   finish(round);
   assert.equal(runner.stopped, 'finished');
   const { finishBonus, timeBonus, maxSeconds } = cfg.evolve;
-  const want = lapLength(cfg.track.oval) + finishBonus + timeBonus * (maxSeconds - runner.lapTime);
+  const want = lapLength(cfg.track) + finishBonus + timeBonus * (maxSeconds - runner.lapTime);
   assert.ok(Math.abs(runner.score - want) < 1e-9, `${runner.score} against ${want}`);
 });
 
@@ -222,4 +234,26 @@ test('a driver can go faster with the rear booster', () => {
     return round.runners[0].speed;
   };
   assert.ok(speed(5) > speed(0) * 1.5, `${speed(5)} against ${speed(0)}`);
+});
+
+test('ghosts at the same crossing keep independent positions and senses each round', () => {
+  const half = lapLength(cfg.track) / 2;
+  for (let n = 0; n < 2; n++) {
+    const round = createRound(RAPIER, cfg, [constant({}), constant({})]);
+    const cars = round.runners.map(r => r.car);
+    cars.forEach((car, i) => {
+      assert.ok(Math.abs(car.at - (2 * half - 26)) < 1e-6);
+      car.reset(at(i * half - 3));
+    });
+    for (let d = -2; d <= 2; d++) {
+      cars.forEach((car, i) => car.body.setTranslation(at(i * half + d), true));
+      round.step();
+      cars.forEach((car, i) => {
+        assert.ok(Math.abs(lapChange(car.at, i * half + d, 2 * half)) < .01);
+        assert.ok(sense(car, cfg)[13] > .99);
+        assert.equal(round.runners[i].stopped, null);
+      });
+    }
+    round.free();
+  }
 });

@@ -1,9 +1,9 @@
 import * as T from 'three';
 import cfg from './config.json' with { type: 'json' };
-import { obstacleBoxes, roadEdges, radians } from './track.js';
+import { obstacleBoxes, roadEdges, radians, checkpoints, gaps, clearance } from './track.js';
 
 const { track, render: art } = cfg;
-const { oval, width } = track;
+const { width, crossingZ } = track;
 const random = () => T.MathUtils.seededRandom();
 const matte = (color, map = null) => new T.MeshLambertMaterial({ color, map });
 
@@ -65,17 +65,24 @@ function surface(grass) {
   });
 }
 
-// Follow the mitred edges exactly, advancing the texture by centreline distance.
+// Two open strips share one unpainted square, including on the verge layer.
 function ribbon(scene, span, y, material, period) {
-  const [a, b] = roadEdges({ oval, width: span });
+  const patch = new T.Mesh(new T.PlaneGeometry(span, span), matte(span === width ? 0x535458 : 0xd4bd99));
+  patch.rotation.x = -Math.PI / 2;
+  patch.position.set(0, y, crossingZ);
+  patch.receiveShadow = true;
+  scene.add(patch);
+  for (const [a, b] of roadEdges(track, span)) strip(scene, a, b, y, material, period);
+}
+
+function strip(scene, a, b, y, material, period) {
   const points = [], uv = [], indices = [];
   let distance = 0;
-  for (let i = 0; i <= a.length; i++) {
-    const j = i % a.length;
+  for (let i = 0; i < a.length; i++) {
     if (i) for (const edge of [a, b]) {
-      distance += Math.hypot(edge[j].x - edge[i-1].x, edge[j].z - edge[i-1].z) / 2;
+      distance += Math.hypot(edge[i].x - edge[i-1].x, edge[i].z - edge[i-1].z) / 2;
     }
-    points.push(a[j].x, y, a[j].z, b[j].x, y, b[j].z);
+    points.push(a[i].x, y, a[i].z, b[i].x, y, b[i].z);
     uv.push(0, distance, 1, distance);
     const k = 2 * i;
     if (i) indices.push(k-2, k-1, k, k, k-1, k+1);
@@ -125,15 +132,16 @@ function landscape(scene, box) {
   scene.add(field);
 
   const leaves = batch(scene, new T.IcosahedronGeometry(1, 0), matte(0xffffff));
-  const mid = (oval.z0 + oval.z1) / 2;
+  const mid = crossingZ + track.radius;
+  const stands = 2 * track.radius + width / 2 + 9;
   const [low, high] = art.treeHeight;
   for (let i = 0; i < art.treeClusters; i++) {
-    const cx = oval.x + (random() - .5) * 340;
-    const cz = mid + (random() - .5) * 380;
+    const cx = (random() - .5) * art.forestSize;
+    const cz = crossingZ + (random() - .5) * art.forestSize;
     for (let j = 0; j < art.treesPerCluster; j++) {
       const x = cx + (random() - .5) * 30, z = cz + (random() - .5) * 30;
-      const radius = Math.hypot(x - oval.x, z - T.MathUtils.clamp(z, oval.z0, oval.z1));
-      if (radius < oval.radius + width / 2 + art.clearance) continue;
+      if (clearance(track, { x, z }) < art.clearance) continue;
+      if (Math.abs(x - stands) < 8 + high && Math.abs(z - mid) < 48 + high) continue;
       const h = low + random() * (high - low);
       box(x, h * .25, z, h * .07, h * .5, h * .07, 0x554334);
       const hue = .21 + random() * .1;
@@ -147,8 +155,8 @@ function landscape(scene, box) {
   }
   leaves.flush();
 
-  // Stepped grandstands with cantilever roofs, well outside the far straight.
-  const x = oval.x + oval.radius + width / 2 + 9;
+  // Stepped grandstands with cantilever roofs, well outside the outer bend.
+  const x = stands;
   for (const z of [mid - 32, mid, mid + 32]) {
     box(x, .04, z, 15, .08, 32, 0x92938a);
     for (let i = 0; i < 8; i++) {
@@ -212,11 +220,19 @@ function markings(scene, box) {
   }
   ramps.flush();
   walls.flush();
-  for (const h of track.hazards) {
-    box(h.x, .04, (h.z0+h.z1)/2, h.width, .04, h.z1-h.z0, 0xff4810);
+  for (const h of gaps(track)) {
+    box(h.x, .04, h.z, h.width, .04, h.length, 0xff4810, radians(h.heading));
   }
 
-  return track.checkpoints.map((gate, index) => {
+  // Paired chevrons aim straight through both approaches and exits.
+  for (const d of [-1, 1]) {
+    for (const side of [-1, 1]) {
+      const along = d * (width / 2 + 3);
+      box(side, .04, crossingZ + along, .35, .02, 3, 0xffdc65, -side * Math.PI / 4);
+      box(-along, .04, crossingZ + side, .35, .02, 3, 0xffdc65, -Math.PI / 2 - side * Math.PI / 4);
+    }
+  }
+  return checkpoints(track).map((gate, index) => {
     const yaw = radians(gate.heading);
     const height = art.gateHeight;
     const material = new T.MeshPhongMaterial({ color: 0xe8ecf2 });
@@ -272,7 +288,7 @@ export function buildCircuit(scene) {
   scene.background = scene.environment = sky;
   const sun = new T.DirectionalLight(0xffedd2, art.sunIntensity);
   const extent = art.shadowExtent;
-  Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, far: 400 });
+  Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, far: 2 * Math.hypot(...art.sun) });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.mapSize.setScalar(art.shadowSize);
   sun.shadow.normalBias = .085;

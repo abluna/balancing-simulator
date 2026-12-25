@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { mergeGeometries } from '../node_modules/three/examples/jsm/utils/BufferGeometryUtils.js';
 import cfg from './config.json' with { type: 'json' };
 import { WHEELS } from './car.js';
 
@@ -48,83 +49,157 @@ export function setFaint({ group }, faint, opacity) {
   });
 }
 
+// Bake each rigid assembly once. Only the materials carry per-driver state.
+function batch() {
+  const parts = [];
+  function add(geo, tint, x = 0, y = 0, z = 0) {
+    const color = new T.Color(tint);
+    const colors = new Float32Array(geo.attributes.position.count * 3);
+    for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
+    geo.setAttribute('color', new T.BufferAttribute(colors, 3));
+    geo.deleteAttribute('uv');
+    parts.push(geo.translate(x, y, z));
+  }
+  function box(color, x, y, z, width, height, depth, pitch = 0, yaw = 0) {
+    add(new T.BoxGeometry(width, height, depth).rotateX(pitch).rotateY(yaw), color, x, y, z);
+  }
+  return { add, box, finish: () => mergeGeometries(parts) };
+}
+
+const carbon = 0x182032, alloy = 0xaab9ce, ivory = 0xfff9df, ice = 0x55efff;
+const rest = w.y - w.suspensionRest;
+const body = batch(), lights = batch();
+const { box } = body;
+
+// Pinch the lower tub inside the steering sweep, then flare behind the wheels.
+body.add(shell([
+  [-1, .87, -.24, .3, .85], [-.49, .87, -.3, .32, .86],
+  [-.42, 1, -.3, .32, .86], [.42, 1, -.3, .31, .86],
+  [.48, .7, -.28, .29, .9], [.97, .7, -.22, .166, .86],
+  [1, .85, -.2, .155, .86],
+]), art.paint);
+const canopy = shell([
+  [-.74, .64, .29, .35, .84], [-.34, .85, .29, .79, .69],
+  [0, .85, .29, .79, .69], [.44, .68, .28, .32, .9],
+]);
+body.add(shell([
+  [-.39, .61, .735, .8, .92], [-.31, .64, .76, .83, .93],
+  [0, .6, .77, .83, .94], [.04, .57, .746, .79, .94],
+]), art.paint);
+
+// A broad forward chevron on the roof lines up with the bonnet stripe.
+box(ivory, 0, .241, 1.295, .26, .014, 1.01, .14);
+box(carbon, 0, -.197, 1.79, 1.77, .075, .11);
+box(carbon, 0, -.05, 1.801, 1.14, .135, .024);
+box(carbon, 0, .533, -1.65, 1.94, .073, .31, -.11);
+for (const s of [-1, 1]) {
+  box(ivory, s*.2, .833, -.26, .5, .012, .155, 0, -s*.6);
+  box(art.paint, s*.94, .545, -1.65, .065, .19, .36, -.11);
+  box(alloy, s*.55, .405, -1.65, .065, .25, .115, -.25);
+  box(carbon, s*.86, -.23, 0, .16, .13, 1.56);
+  box(ivory, s*.902, .105, 0, .015, .068, 1.48);
+  for (let i = 0; i < 3; i++) {
+    box(carbon, s*.903, -.041, -.49+i*.145, .026, .18, .068, -.4);
+  }
+  box(carbon, s*.47, .064, 1.8, .45, .114, .04);
+  lights.box(ivory, s*.47, .07, 1.824, .39, .061, .016);
+  lights.box(0xff1745, s*.555, .145, -1.815, .39, .076, .044);
+}
+
+const down = new T.Vector3(0, -1, 0);
+function engine(x, y, z, direction, r, length) {
+  const origin = new T.Vector3(x, y, z);
+  const rotation = new T.Quaternion().setFromUnitVectors(down, direction);
+  // Distances run inward from the mouth. Leave the bell open around a hot core.
+  function stage(target, color, start, end, outer, inner, open = false) {
+    const geo = new T.CylinderGeometry(inner*r, outer*r, (end-start)*r, 16, 1, open);
+    const centre = origin.clone().addScaledVector(direction, -(start+end)*r/2);
+    target.add(geo.applyQuaternion(rotation), color, ...centre.toArray());
+  }
+  stage(body, carbon, .23, 1.94, .89, .72);
+  stage(body, art.paint, .84, 1.75, .97, .79);
+  stage(body, alloy, 0, .22, 1, .98, true);
+  stage(body, carbon, .025, .27, .95, .95);
+  stage(lights, ice, .015, .03, .65, .65);
+  stage(body, 0x070e19, .006, .02, .49, .49);
+  stage(lights, ice, .33, .54, .94, .94);
+  return { origin, rotation, r, length };
+}
+
+const lift = WHEELS.map(({ side, end }) =>
+  engine(side*.68, -half.y-.17, end*(w.z-w.radius-.25), down, .2, art.liftJetLength));
+const rear = engine(0, 0, -half.z-.21, new T.Vector3(0, 0, -1), .32, art.rearJetLength);
+const lateral = WHEELS.map(({ side, end }) => {
+  // Bridge above even a fully compressed tyre, independent of steering.
+  const y = rest + w.suspensionTravel + w.radius + .21;
+  const z = end*w.z;
+  box(carbon, side*.76, y-.088, z, .59, .125, .29);
+  box(ivory, side*.796, y-.016, z, .53, .056, .25);
+  box(art.paint, side*.56, .254, z, .125, .245, .285);
+  return engine(side*(w.x+w.width/2+.235), y, z, new T.Vector3(side, 0, 0),
+    .165, art.sideJetLength ?? 1.4);
+});
+const hull = body.finish(), lamps = lights.finish();
+
+// Local +x faces out. Mirror the complete wheel by turning it around on the right.
+function makeWheel() {
+  const wheel = batch();
+  const face = w.width/2;
+  function disk(color, radius, width, x) {
+    wheel.add(new T.CylinderGeometry(radius, radius, width, 20).rotateZ(Math.PI/2), color, x);
+  }
+  disk(0x101520, w.radius, w.width, 0);
+  disk(alloy, w.radius*.72, .014, face);
+  disk(carbon, w.radius*.64, .012, face+.009);
+  for (let i = 0; i < 3; i++) {
+    wheel.box(alloy, face+.019, 0, 0, .014, w.radius*1.33, .05, i*Math.PI/3);
+  }
+  disk(art.paint, .09, .027, face+.021);
+  disk(carbon, .044, .014, face+.034);
+  return wheel.finish();
+}
+const wheelGeo = makeWheel();
+const plume = batch();
+for (const [length, radius, tint] of [[1, 1.18, 0x1251bc], [.73, .88, 0x23cfff], [.46, .63, ivory]]) {
+  plume.add(new T.ConeGeometry(radius, length, 12).rotateX(Math.PI), tint, 0, -length/2);
+}
+const exhaust = plume.finish();
+
 export function buildCarModel() {
   const group = new T.Group();
-  const paint = new T.MeshStandardMaterial({ color: art.paint, roughness: .28, metalness: .24 });
-  const glass = new T.MeshStandardMaterial({ color: 0x092139, metalness: .65, roughness: .14 });
-  const steel = new T.MeshStandardMaterial({ color: 0xbac5ce, metalness: .8, roughness: .32 });
-  const dark = new T.MeshLambertMaterial({ color: 0x161920 });
-  const white = new T.MeshBasicMaterial({ color: 0xfff9df });
-  const red = new T.MeshBasicMaterial({ color: 0xff1632 });
-  function add(geo, mat, x = 0, y = 0, z = 0, parent = group) {
-    const part = new T.Mesh(geo, mat);
-    part.position.set(x, y, z);
-    part.castShadow = part.receiveShadow = !mat.isMeshBasicMaterial;
+  const finish = new T.MeshStandardMaterial({ vertexColors: true, roughness: .38, metalness: .22 });
+  const glass = new T.MeshStandardMaterial({ color: 0x103559, roughness: .16, metalness: .55 });
+  const light = new T.MeshBasicMaterial({ vertexColors: true });
+  const fire = new T.MeshBasicMaterial({
+    vertexColors: true, transparent: true, opacity: .77, depthWrite: false, blending: T.AdditiveBlending,
+  });
+  function mesh(parent, geometry, material) {
+    const part = new T.Mesh(geometry, material);
+    part.castShadow = part.receiveShadow = !material.isMeshBasicMaterial;
     parent.add(part);
     return part;
   }
-  const box = (a, b, c, ...args) => add(new T.BoxGeometry(a, b, c), ...args);
-  add(shell([
-    [-1, .91, -.26, .27, .83], [-.72, 1.08, -.29, .38, .82],
-    [.32, 1, -.29, .32, .82], [.78, 1.05, -.27, .24, .78],
-    [1, .84, -.19, .12, .8],
-  ]), paint);
-  add(shell([
-    [-.78, .82, .24, .35, .93], [-.36, .89, .27, .82, .72],
-    [.04, .87, .26, .8, .74], [.52, .8, .22, .31, .96],
-  ]), glass);
-  box(1.18, .065, .78, paint, 0, .81, -.29);
-  box(.26, .018, .78, white, 0, .85, -.29);
-  box(.26, .02, .76, white, 0, .247, 1.27).rotation.x = .23;
-  box(1.8, .1, .3, dark, 0, -.21, 1.7);
-  box(2.05, .09, .3, dark, 0, .55, -1.63);
-  for (const side of [-1, 1]) {
-    box(.08, .35, .13, steel, side*.62, .4, -1.63);
-    box(.38, .13, .22, white, side*.58, .13, 1.66);
-    box(.46, .14, .1, red, side*.53, .13, -1.79);
-    box(.14, .15, 1.65, dark, side*.9, -.24, 0);
-  }
-
-  const axle = (radius, depth) => new T.CylinderGeometry(radius, radius, depth, 20).rotateZ(Math.PI/2);
-  const tyre = axle(w.radius, w.width);
-  const rim = axle(w.radius*.69, w.width+.02);
+  mesh(group, hull, finish);
+  mesh(group, canopy, glass);
+  mesh(group, lamps, light);
   const wheels = WHEELS.map(({ side, end }) => {
     const hub = new T.Group(), spin = new T.Group();
-    hub.position.set(side*w.x, w.y-w.suspensionRest, end*w.z);
+    hub.position.set(side*w.x, rest, end*w.z);
     group.add(hub);
     hub.add(spin);
-    add(tyre, dark, 0, 0, 0, spin);
-    add(rim, steel, 0, 0, 0, spin);
-    add(axle(w.radius*.55, .02), dark, side*(w.width/2+.02), 0, 0, spin);
-    for (let i = 0; i < 3; i++) {
-      box(.04, w.radius*1.16, .055, steel, side*(w.width/2+.04), 0, 0, spin).rotation.x = i*Math.PI/3;
-    }
+    mesh(spin, wheelGeo, finish).rotation.y = side < 0 ? Math.PI : 0;
     return hub;
   });
 
-  function booster(x, y, z, radius, length, rear = false) {
-    const mount = new T.Group();
-    mount.position.set(x, y, z);
-    if (rear) mount.rotation.x = Math.PI/2;
-    group.add(mount);
-    add(new T.CylinderGeometry(radius*.72, radius, radius*1.6, 16), steel, 0, radius*.8, 0, mount);
-    add(new T.CylinderGeometry(radius*.8, radius*.8, .04, 16), dark, 0, 0, 0, mount);
+  function flame({ origin, rotation, r, length }) {
     const jet = new T.Group();
-    mount.add(jet);
-    for (const [size, spread, color, opacity] of [
-      [1, 1.65, 0xff5412, .55], [.72, 1, 0xffb527, .9], [.42, .7, 0xd5ffff, 1],
-    ]) {
-      const h = size*length;
-      const geo = new T.ConeGeometry(radius*spread, h, 12).rotateX(Math.PI);
-      const mat = new T.MeshBasicMaterial({
-        color, transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending,
-      });
-      add(geo, mat, 0, -h/2, 0, jet);
-    }
+    jet.position.copy(origin);
+    jet.quaternion.copy(rotation);
+    jet.visible = false;
+    mesh(jet, exhaust, fire).scale.set(r, length, r);
+    group.add(jet);
     return jet;
   }
-  const wheelFlames = WHEELS.map(({ side, end }) =>
-    booster(side*(half.x-.22), -half.y-.22, end*(w.z-w.radius-.25), .21, art.liftJetLength));
-  const rearFlame = booster(0, 0, -half.z-.42, .34, art.rearJetLength, true);
-  return { group, wheels, wheelFlames, rearFlame };
+  const wheelFlames = lift.map(flame), rearFlame = flame(rear), sideFlames = lateral.map(flame);
+  return { group, wheels, wheelFlames, rearFlame, sideFlames };
 }
