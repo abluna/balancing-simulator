@@ -15,6 +15,8 @@ export function readInput(keys) {
     jump: keys.has('Space'),
     pitch: axis('ArrowUp', 'ArrowDown'),
     roll: axis('ArrowRight', 'ArrowLeft'),
+    slide: axis('KeyQ', 'KeyE'),
+    yaw: 0,
     rear: keys.has('ShiftLeft') || keys.has('ShiftRight'),
   };
 }

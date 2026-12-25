@@ -18,7 +18,7 @@ import { buildCircuit } from './circuit.js';
 import { buildCarModel, showFlame } from './model.js';
 
 const DRIVE_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'Enter', 'Space', 'ShiftLeft', 'ShiftRight',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'Enter', 'Space', 'ShiftLeft', 'ShiftRight',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
 ]);
 
@@ -43,7 +43,7 @@ async function main() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(cfg.camera.fov, 1, cfg.camera.near, 2000);
   const { gates, sun } = buildCircuit(scene);
-  const { group, wheels, wheelFlames, rearFlame } = buildCarModel();
+  const { group, wheels, wheelFlames, sideFlames, rearFlame } = buildCarModel();
   const cabin = buildCockpit();
   cabin.root.visible = false;
   scene.add(group, cabin.root);
@@ -166,7 +166,7 @@ async function main() {
     const after = car.body.translation();
     car.locate();
     const wasFinished = race.finished;
-    race.update(before, after, cfg.dt, watching || input.throttle !== 0 || input.jump || input.rear, car.at);
+    race.update(before, after, cfg.dt, watching || input.throttle !== 0 || input.jump || input.rear || input.slide !== 0, car.at);
     if (watching) return judge(); // its laps never count as the player's
     if (race.finished && !wasFinished) finish();
     if (needsRespawn(cfg, after)) respawn();
@@ -220,6 +220,7 @@ async function main() {
       wheel.rotation.y = car.vehicle.wheelSteering(i) ?? 0;
       wheel.children[0].rotation.x = car.vehicle.wheelRotation(i) ?? 0;
       showFlame(wheelFlames[i], car.wheelBoost[i]);
+      showFlame(sideFlames[i], car.sideBoost[i]);
     });
     showFlame(rearFlame, car.rearBoost);
   }

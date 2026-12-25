@@ -63,10 +63,12 @@
   "boost": {
     "wheelThrust": 2400,
     "rearThrust": 4500,
+    "sideThrust": 2400,
     "tilt": 0.3,
     "fuel": 100,
     "wheelBurn": 8,
     "rearBurn": 20,
+    "sideBurn": 8,
     "refill": 35
   },
   "render": {
@@ -87,6 +89,7 @@
     "paint": "#ff3914",
     "rearJetLength": 3.6,
     "liftJetLength": 1.6,
+    "sideJetLength": 1.4,
     "flicker": 0.22
   },
   "camera": {
@@ -101,7 +104,7 @@
   "insight": { "hz": 15, "inputLines": 24, "outputLines": 14 },
   "evolve": {
     "population": 100, "hidden": 10, "seed": 2, "sigma": 0.5,
-    "decideEvery": 4, "boosterGain": 3, "boosterTrim": 0.3, "rearReserve": 0.5, "rearAfterLaps": 5,
+    "decideEvery": 4, "boosterGain": 3, "boosterTrim": 0.3, "rearReserve": 0.5, "sideReserve": 0.3, "rearAfterLaps": 5,
     "jump": { "credit": 60, "within": 18, "past": 2.3, "thrustShare": 0.3, "restHeight": 0.78, "clearance": 0.15 },
     "maxSeconds": 180, "stallSeconds": 4, "stallDistance": 1, "finishBonus": 500, "timeBonus": 10, "speedBonus": 1.5,
     "rayAngles": [-90, -60, -35, -15, 0, 15, 35, 60, 90], "rayRange": 40, "lookahead": 20,

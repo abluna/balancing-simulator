@@ -171,14 +171,15 @@ async function main() {
   const TURNS = { left: '⬅ Turning left', right: 'Turning right ➡', straight: '⬆ Going straight' };
   const PACES = { 'speeding up': '▲ Speeding up', 'slowing down': '▼ Slowing down', steady: '● Steady speed' };
   function showControls({ input, stopped, accel, car }) {
-    const firing = [...car.wheelBoost, car.rearBoost].map((u) => u > 0);
+    const amounts = [...car.wheelBoost, car.rearBoost, ...car.sideBoost];
+    const firing = amounts.map((u) => u > 0);
     boosters.forEach((shape, i) => {
       shape.classList.toggle('on', firing[i]);
       // Brighter for more throttle.
-      shape.style.fillOpacity = firing[i] ? 0.25 + 0.75 * [...car.wheelBoost, car.rearBoost][i] : 1;
+      shape.style.fillOpacity = firing[i] ? 0.25 + 0.75 * amounts[i] : 1;
     });
     const count = firing.filter(Boolean).length;
-    el('firing').textContent = count === 0 ? 'No boosters firing' : `${count} of 5 boosters firing`;
+    el('firing').textContent = count === 0 ? 'No boosters firing' : `${count} of ${amounts.length} boosters firing`;
     const { turn, pace } = motion(input, accel);
     el('turn').textContent = TURNS[turn];
     el('pace').textContent = PACES[pace];
@@ -217,7 +218,7 @@ async function main() {
       solid = leader;
     }
     runners.forEach(({ car }, i) => {
-      const { group, wheels, wheelFlames, rearFlame } = models[i];
+      const { group, wheels, wheelFlames, sideFlames, rearFlame } = models[i];
       group.position.copy(car.body.translation());
       group.quaternion.copy(car.body.rotation());
       wheels.forEach((wheel, w) => {
@@ -225,6 +226,7 @@ async function main() {
         wheel.rotation.y = car.vehicle.wheelSteering(w) ?? 0;
         wheel.children[0].rotation.x = car.vehicle.wheelRotation(w) ?? 0;
         showFlame(wheelFlames[w], i === leader ? car.wheelBoost[w] : 0);
+        showFlame(sideFlames[w], i === leader ? car.sideBoost[w] : 0);
       });
       showFlame(rearFlame, i === leader ? car.rearBoost : 0);
     });

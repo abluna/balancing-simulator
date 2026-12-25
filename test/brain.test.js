@@ -38,7 +38,7 @@ test('a ray finds the barrier to the side, and nothing beyond its range', () => 
 
 test('the network is sized from the config', () => {
   assert.equal(inputCount(cfg), 31);
-  assert.equal(genomeLength(cfg), 397);
+  assert.equal(genomeLength(cfg), 419);
 });
 
 test('a genome of zeroes does nothing', () => {

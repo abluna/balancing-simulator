@@ -14,7 +14,7 @@ before(() => RAPIER.init());
 function constant({ throttle = 0, steer = 0, rear = 0, wheels = [0, 0, 0, 0] }) {
   const genome = new Array(genomeLength(cfg)).fill(0);
   // Output biases end each block of 11.
-  [throttle, steer, rear, ...wheels].forEach((bias, i) => (genome[genome.length - 1 - 11 * (6 - i)] = bias));
+  [throttle, steer, rear, ...wheels].forEach((bias, i) => (genome[genome.length - 1 - 11 * (8 - i)] = bias));
   return genome;
 }
 

@@ -40,6 +40,7 @@ Then open http://localhost:8000/game/.
 | `A` `D` | Steer |
 | `Space` | Jump (all four wheel boosters) |
 | `Shift` | Rear booster |
+| `Q` `E` | Side boosters: slide left or right, on the ground or in the air |
 | Arrows | Tilt: up/down for nose down/up, left/right to roll |
 | `R` | Respawn at the last checkpoint |
 | `Enter` | Restart the race |

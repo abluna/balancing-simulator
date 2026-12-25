@@ -108,7 +108,7 @@ export function createInsight() {
     nodes(inputs, 14, 1.8);
     nodes(hidden, 106, 5);
     nodes(outputs, 196, 6);
-    ['Drive', 'Steer', 'Rear', 'FL', 'FR', 'RL', 'RR'].forEach((name, i) =>
+    ['Drive', 'Steer', 'Rear', 'FL', 'FR', 'RL', 'RR', 'Slide', 'Yaw'].forEach((name, i) =>
       label(name, 210, y(outputs, i)+4));
   }
 
@@ -125,6 +125,12 @@ export function createInsight() {
     }
     WHEELS.forEach(({ side, end }, i) => jet(57-34*side, 33-24*end, car.wheelBoost[i]));
     jet(57, 75, car.rearBoost);
+    // Side boosters: a bar outside each wheel, filling away from the car.
+    WHEELS.forEach(({ side, end }, i) => {
+      const x = 57 - 53*side, y = 33 - 24*end;
+      rect(x-3, y, 6, 23, '#334354');
+      rect(x-3, y+23, 6, -23*car.sideBoost[i], '#b65110');
+    });
     label('Boosters %', 57, 113, muted, 'center');
     const { throttle, steer, pitch, roll } = input;
     label(throttle > 0 ? 'Throttle' : throttle < 0 ? 'Brake / reverse' : 'Coasting', 118, 22);

@@ -41,6 +41,7 @@ export function createRound(RAPIER, cfg, genomes) {
     runner.accel = 0;
     runner.car.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
     runner.car.wheelBoost = [0, 0, 0, 0];
+    runner.car.sideBoost = [0, 0, 0, 0];
     runner.car.rearBoost = 0;
   }
 

@@ -1,4 +1,5 @@
-// Car physics: a Rapier box chassis on four raycast wheels, plus five boosters.
+// Car physics: a Rapier box chassis on four raycast wheels, plus nine boosters:
+// one under each wheel, one beside each wheel and one at the back.
 // Car axes: +z forward, +y up, +x the driver's left. No rendering or DOM here.
 import { obstacleBoxes, orientation, radians, roadDistance } from './track.js';
 
@@ -17,6 +18,8 @@ export const NO_INPUT = Object.freeze({
   pitch: 0, // +1 nose down, -1 nose up
   roll: 0, // +1 roll right, -1 roll left
   rear: false, // or a throttle, 0..1
+  slide: 0, // side boosters: +1 pushes the car left, -1 right
+  yaw: 0, // side boosters: +1 swings the nose left, -1 right
 });
 
 /** Overall width, over the wheels. */
@@ -52,6 +55,10 @@ export function wheelThrottles(input, tilt) {
     return want > 0 ? tilt : 0;
   });
 }
+
+/** Throttle (0..1) of each side booster. Each one pushes the car away from its own side. */
+export const sideThrottles = ({ slide, yaw }) =>
+  WHEELS.map(({ side, end }) => Math.max(0, Math.min(1, -side * (slide + end * yaw))));
 
 // Rapier collision groups, membership << 16 | filter. A ghost is in group 2 and
 // only meets group 1, so it touches the track but never another ghost.
@@ -111,6 +118,7 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
     },
     fuel: boost.fuel,
     wheelBoost: [0, 0, 0, 0],
+    sideBoost: [0, 0, 0, 0],
     rearBoost: 0,
 
     /** Forward speed along the car's own nose, m/s. */
@@ -157,6 +165,7 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
       car.at = cfg.track && (spawn.at ?? roadDistance(cfg.track, spawn));
       car.fuel = boost.fuel;
       car.wheelBoost = [0, 0, 0, 0];
+      car.sideBoost = [0, 0, 0, 0];
       car.rearBoost = 0;
     },
   };
@@ -178,11 +187,14 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
   function fireBoosters(input) {
     const wheels = wheelThrottles(input, boost.tilt);
     const rear = Number(input.rear);
-    const burn = (wheels.reduce((a, b) => a + b, 0) * boost.wheelBurn + rear * boost.rearBurn) * cfg.dt;
+    const sides = sideThrottles(input);
+    const total = (throttles) => throttles.reduce((a, b) => a + b, 0);
+    const burn = (total(wheels) * boost.wheelBurn + total(sides) * boost.sideBurn + rear * boost.rearBurn) * cfg.dt;
 
     if (burn === 0) {
       if (car.grounded() >= 2) car.fuel = Math.min(boost.fuel, car.fuel + boost.refill * cfg.dt);
       car.wheelBoost = wheels;
+      car.sideBoost = sides;
       car.rearBoost = 0;
       return;
     }
@@ -190,6 +202,7 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
     const share = Math.min(1, car.fuel / burn);
     car.fuel = Math.max(0, car.fuel - burn);
     car.wheelBoost = wheels.map((u) => u * share);
+    car.sideBoost = sides.map((u) => u * share);
     car.rearBoost = rear * share;
 
     // Boosters act level with the centre of mass, so the rear one does not pitch the
@@ -197,6 +210,10 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
     WHEELS.forEach(({ side, end }, i) => {
       if (car.wheelBoost[i] === 0) return;
       push({ x: side * w.x, y: c.comY, z: end * w.z }, { x: 0, y: 1, z: 0 }, boost.wheelThrust * car.wheelBoost[i]);
+    });
+    WHEELS.forEach(({ side, end }, i) => {
+      if (car.sideBoost[i] === 0) return;
+      push({ x: side * w.x, y: c.comY, z: end * w.z }, { x: -side, y: 0, z: 0 }, boost.sideThrust * car.sideBoost[i]);
     });
     if (car.rearBoost > 0) {
       push({ x: 0, y: c.comY, z: -z }, { x: 0, y: 0, z: 1 }, boost.rearThrust * car.rearBoost);

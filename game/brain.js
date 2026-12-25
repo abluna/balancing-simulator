@@ -4,7 +4,9 @@ import { rotate, carWidth, NO_INPUT } from './car.js';
 import { obstacleBoxes, jumpWalls, pointAt, lapLength, radians } from './track.js';
 
 const BOOSTERS = 4;
-const OUTPUTS = 3 + BOOSTERS; // throttle, steering, rear booster, then each wheel booster in wheel order
+const SIDE_OUTPUTS = 2; // how far to slide and to swing the nose, which the four side boosters share out
+// Throttle, steering, rear booster, each wheel booster in wheel order, then slide and yaw.
+const OUTPUTS = 3 + BOOSTERS + SIDE_OUTPUTS;
 // What reads as 1 for each sense.
 const SIDEWAYS_SCALE = 10; // m/s
 const CLIMB_SCALE = 10; // m/s
@@ -18,6 +20,9 @@ export const inputCount = ({ evolve }) => evolve.rayAngles.length * 2 + 13;
 
 export const genomeLength = (cfg) =>
   (inputCount(cfg) + 1) * cfg.evolve.hidden + (cfg.evolve.hidden + 1) * OUTPUTS;
+
+/** How many weights, at the end of a genome, work the side boosters. */
+export const sideWeights = ({ evolve }) => SIDE_OUTPUTS * (evolve.hidden + 1);
 
 /** Where the rear booster's weights start and end; at zero it never fires. */
 export function rearWeights(cfg) {
@@ -135,15 +140,19 @@ export function layers(genome, inputs, cfg) {
 export function think(genome, inputs, cfg, capture) {
   const pass = layers(genome, inputs, cfg);
   capture?.(pass);
-  const [throttle, steer, rear, ...lift] = pass.outputs;
+  const [throttle, steer, rear, ...rest] = pass.outputs;
+  const [slide, yaw] = rest.slice(BOOSTERS);
   const burn = (u) => Math.min(1, Math.max(0, u * cfg.evolve.boosterGain));
+  const push = (u) => Math.sign(u) * burn(Math.abs(u) - cfg.evolve.sideReserve);
   return {
     ...NO_INPUT,
     throttle: throttle > 0.3 ? 1 : throttle < -0.3 ? -1 : 0,
     steer,
     // Speed is easy to misuse, so this one takes a stronger wish to fire.
     rear: burn(rear - cfg.evolve.rearReserve),
-    wheels: lift.map(burn),
+    wheels: rest.slice(0, BOOSTERS).map(burn),
+    slide: push(slide),
+    yaw: push(yaw),
   };
 }
 
@@ -155,7 +164,7 @@ export function think(genome, inputs, cfg, capture) {
  */
 export function coordinate(point, { evolve }) {
   const size = evolve.hidden + 1;
-  const first = point.length - BOOSTERS * size;
+  const first = point.length - (BOOSTERS + SIDE_OUTPUTS) * size;
   const t = evolve.boosterTrim;
   const mix = [
     [1, t, t, t],

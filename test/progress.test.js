@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cfg from '../game/config.json' with { type: 'json' };
-import { genomeLength } from '../game/brain.js';
+import { genomeLength, inputCount, sideWeights } from '../game/brain.js';
 import { createProgress } from '../game/progress.js';
 
 function memory() {
@@ -124,4 +124,22 @@ test('changed drawing or search settings keep the best', () => {
     evolve: { ...cfg.evolve, seed: cfg.evolve.seed + 1, speeds: [1] },
   };
   assert.equal(createProgress(store.get, config).load().best.score, 300);
+});
+
+test('drivers from before the side boosters keep all they learnt', () => {
+  const store = memory();
+  const { search } = trained(store.get);
+  const old = JSON.parse(store.items.get('booster-car-drivers-2'));
+  const short = genomeLength(cfg) - sideWeights(cfg);
+  for (const k of ['mean', 'variance', 'drift', 'trail']) old.search[k] = search[k].map((_, i) => i + 1).slice(0, short);
+  old.shape = JSON.stringify([inputCount(cfg), short, cfg.evolve.rayAngles]);
+  old.track = 'another car';
+  store.items.set('booster-car-drivers-2', JSON.stringify(old));
+  const state = createProgress(store.get, cfg).load();
+  assert.equal(state.round, 12);
+  assert.equal(state.best, null);
+  assert.equal(state.search.mean.length, genomeLength(cfg));
+  assert.deepEqual(state.search.mean.slice(0, short), old.search.mean);
+  assert.ok(state.search.mean.slice(short).every((w) => w === 0), 'the new boosters start idle on average');
+  assert.ok(state.search.variance.slice(short).every((v) => v === 1), 'and are free to be tried');
 });
