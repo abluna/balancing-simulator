@@ -17,7 +17,9 @@
     "walls": [
       { "x": 60, "z": 55, "width": 13.5, "height": 1.2, "depth": 0.6 },
       { "x": 56.5, "z": 5, "width": 7, "height": 2, "depth": 0.6 },
-      { "x": 63.5, "z": -13, "width": 7, "height": 2, "depth": 0.6 }
+      { "x": 63.5, "z": -13, "width": 7, "height": 2, "depth": 0.6 },
+      { "x": -3.5, "z": 86, "width": 7, "height": 2, "depth": 0.6 },
+      { "x": 8.8, "z": -41.2, "width": 3, "height": 2, "depth": 3 }
     ],
     "hazards": [
       { "x": 0, "width": 14, "z0": 35, "z1": 43, "below": 1.2 }

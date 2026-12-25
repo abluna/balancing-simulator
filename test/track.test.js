@@ -50,14 +50,14 @@ function autopilot({ world, car }, race, waypoints, { seconds = 90, jumpAt = () 
 
 // [x, z, speed limit]
 const LAP = [
-  [0, 20, 30], [0, 60, 30], [0, 92, 14], [4, 115, 12], [15, 126, 12], [30, 130, 12], [45, 126, 12],
+  [0, 20, 30], [0, 60, 30], [3.5, 80, 14], [3.5, 90, 14], [4, 115, 12], [15, 126, 12], [30, 130, 12], [45, 126, 12],
   [56, 115, 12], [60, 95, 12], [60, 35, 13], [63, 15, 9], [63.5, 5, 9], [57, -12, 9], [58, -24, 9],
-  [56, -35, 10], [45, -46, 12], [30, -50, 12], [15, -46, 12], [4, -35, 12], [0, -15, 12], [0, 12, 12],
+  [56, -35, 10], [45, -46, 12], [30, -50, 12], [15, -49, 10], [4, -46, 10], [0, -30, 10], [0, -15, 12], [0, 12, 12],
 ];
 
 const jumpTheWall = (p) => p.x > 50 && p.z > 56 && p.z < 66;
 
-test('a full lap can be driven: gap, wall, slalom and every checkpoint', () => {
+test('a full lap can be driven: gap, wall, slalom, post and every checkpoint', () => {
   const rig = setup();
   const race = createRace(track, cfg.start);
   const { respawnAt } = autopilot(rig, race, LAP, { jumpAt: jumpTheWall });
@@ -78,6 +78,18 @@ test('the wall across the road cannot be passed without jumping', () => {
   const rig = setup({ x: 60, z: 80, heading: 180 });
   autopilot(rig, createRace(track, cfg.start), [[60, 35, 12]], { seconds: 8 });
   assert.ok(rig.car.body.translation().z > 55);
+});
+
+test('the half wall on the first straight stops a car that does not steer round it', () => {
+  const rig = setup({ x: -3.5, z: 72, heading: 0 });
+  autopilot(rig, createRace(track, cfg.start), [[-3.5, 100, 12]], { seconds: 8 });
+  assert.ok(rig.car.body.translation().z < 86);
+});
+
+test('the post on the last bend stops a car that holds the middle of the road', () => {
+  const rig = setup({ x: 18, z: -48, heading: 315 });
+  autopilot(rig, createRace(track, cfg.start), [[0, -30, 10]], { seconds: 6 });
+  assert.ok(rig.car.body.translation().x > 8);
 });
 
 test('every checkpoint is a safe place to respawn', () => {
