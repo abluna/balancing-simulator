@@ -17,7 +17,13 @@
     "walls": [
       { "x": 60, "z": 55, "width": 13.5, "height": 1.2, "depth": 0.6 },
       { "x": 56.5, "z": 5, "width": 7, "height": 2, "depth": 0.6 },
-      { "x": 63.5, "z": -13, "width": 7, "height": 2, "depth": 0.6 }
+      { "x": 63.5, "z": -13, "width": 7, "height": 2, "depth": 0.6 },
+      { "x": -3.5, "z": 86, "width": 7, "height": 2, "depth": 0.6 },
+      { "x": 8.8, "z": -41.2, "width": 3, "height": 2, "depth": 3 },
+      { "x": 63.5, "z": 84, "width": 7, "height": 2, "depth": 0.6 },
+      { "x": 55.3, "z": -41.2, "width": 3, "height": 2, "depth": 3 },
+      { "x": -3.8, "z": -17, "width": 3, "height": 2, "depth": 3 },
+      { "x": 4, "z": 12, "width": 3, "height": 2, "depth": 3 }
     ],
     "hazards": [
       { "x": 0, "width": 14, "z0": 35, "z1": 43, "below": 1.2 }
@@ -92,6 +98,21 @@
   },
   "camera": {
     "elevation": 50, "fov": 40, "margin": 1.15,
-    "dragSpeed": 0.3, "minElevation": 15, "maxElevation": 89
+    "dragSpeed": 0.3, "minElevation": 15, "maxElevation": 89,
+    "zoomSpeed": 0.0015, "minZoom": 0.8, "maxZoom": 12
+  },
+  "cockpit": {
+    "eye": { "x": 0.26, "y": 0.66, "z": -0.2 },
+    "fov": 74, "near": 0.12, "down": 0.06, "steeringRatio": 4
+  },
+  "insight": { "hz": 15, "inputLines": 24, "outputLines": 14 },
+  "evolve": {
+    "population": 40, "hidden": 10, "seed": 2, "sigma": 0.5,
+    "decideEvery": 4, "boosterGain": 3, "boosterTrim": 0.3, "rearReserve": 0.5, "rearAfterLaps": 5,
+    "jump": { "credit": 60, "within": 18, "past": 2.3, "thrustShare": 0.3, "restHeight": 0.78, "clearance": 0.15 },
+    "maxSeconds": 90, "stallSeconds": 4, "stallDistance": 1, "finishBonus": 500, "timeBonus": 10, "speedBonus": 1.5,
+    "rayAngles": [-90, -60, -35, -15, 0, 15, 35, 60, 90], "rayRange": 40, "lookahead": 20,
+    "speeds": [1, 2, 5], "faintOpacity": 0.1,
+    "maxChunk": 20, "marker": { "size": 1.6, "height": 5 }
   }
 }

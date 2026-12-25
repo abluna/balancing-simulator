@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, rotate, wheelThrottles, NO_INPUT } from '../game/car.js';
-import { readInput, isShortcut } from '../game/input.js';
+import { readInput, isShortcut, takesWheel } from '../game/input.js';
 
 before(() => RAPIER.init());
 
@@ -116,4 +116,48 @@ test('browser shortcuts are not game keys', () => {
   assert.ok(isShortcut({ ctrlKey: true }));
   assert.ok(isShortcut({ altKey: true }));
   assert.ok(!isShortcut({ shiftKey: true }));
+});
+
+test('ghost cars pass through each other and drive as they would alone', () => {
+  const drive = (parked) => {
+    const world = createWorld(RAPIER, openGround);
+    const car = createCar(RAPIER, world, cfg, { ghost: true });
+    const other = parked ? createCar(RAPIER, world, cfg, { ghost: true }) : null;
+    other?.reset({ x: 0, z: 6, heading: 0 });
+    for (let i = 0; i < 180; i++) {
+      car.update({ ...NO_INPUT, throttle: 1 });
+      other?.update(NO_INPUT);
+      world.step();
+    }
+    return { end: car.body.translation(), parked: other && other.body.translation() };
+  };
+  const alone = drive(false);
+  const together = drive(true);
+  for (const k of ['x', 'y', 'z']) assert.ok(Math.abs(alone.end[k] - together.end[k]) < 1e-6, k);
+  assert.ok(together.end.z > 12);
+  assert.ok(Math.abs(together.parked.z - 6) < 0.01);
+});
+
+test('driving keys take the wheel from the evolved driver, Shift alone does not', () => {
+  for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ArrowUp', 'KeyR', 'Enter']) assert.ok(takesWheel(code), code);
+  assert.ok(!takesWheel('ShiftLeft'));
+  assert.ok(!takesWheel('ShiftRight'));
+});
+
+test('each wheel booster can be given its own throttle', () => {
+  const wheels = [0.2, 0, 1, 0.7];
+  assert.deepEqual(wheelThrottles({ ...NO_INPUT, wheels }, 0.25), wheels);
+});
+
+test('the rear booster can run at part throttle', () => {
+  const after = (rear) => {
+    const world = createWorld(RAPIER, cfg);
+    const car = createCar(RAPIER, world, cfg);
+    car.reset();
+    car.update({ ...NO_INPUT, rear });
+    return { fuel: car.fuel, boost: car.rearBoost };
+  };
+  assert.equal(after(0.5).boost, 0.5);
+  assert.ok(Math.abs(cfg.boost.fuel - after(0.5).fuel - (cfg.boost.fuel - after(1).fuel) / 2) < 1e-9);
+  assert.deepEqual(after(true), after(1), 'a key press is full throttle');
 });

@@ -2,8 +2,8 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from '../game/config.json' with { type: 'json' };
-import { createWorld, createCar, rotate, NO_INPUT } from '../game/car.js';
-import { obstacleBoxes, orientation, ovalPath } from '../game/track.js';
+import { createWorld, createCar, carWidth, rotate, NO_INPUT } from '../game/car.js';
+import { obstacleBoxes, orientation, ovalPath, lapLength, roadDistance, pointAt } from '../game/track.js';
 import { createRace, crossesGate, inHazard, needsRespawn, formatTime } from '../game/race.js';
 
 before(() => RAPIER.init());
@@ -50,14 +50,14 @@ function autopilot({ world, car }, race, waypoints, { seconds = 90, jumpAt = () 
 
 // [x, z, speed limit]
 const LAP = [
-  [0, 20, 30], [0, 60, 30], [0, 92, 14], [4, 115, 12], [15, 126, 12], [30, 130, 12], [45, 126, 12],
-  [56, 115, 12], [60, 95, 12], [60, 35, 13], [63, 15, 9], [63.5, 5, 9], [57, -12, 9], [58, -24, 9],
-  [56, -35, 10], [45, -46, 12], [30, -50, 12], [15, -46, 12], [4, -35, 12], [0, -15, 12], [0, 12, 12],
+  [-1.5, 12, 30], [0, 24, 30], [0, 60, 30], [3.5, 80, 14], [3.5, 90, 14], [4, 115, 12], [15, 126, 12], [30, 130, 12], [45, 126, 12],
+  [55, 110, 10], [56.5, 95, 10], [56.5, 84, 11], [60, 70, 12], [60, 35, 13], [63, 15, 9], [63.5, 5, 9], [57, -12, 9], [57, -24, 9],
+  [51, -36, 9], [43, -46, 10], [30, -50, 12], [15, -49, 10], [4, -46, 10], [1, -30, 10], [3, -17, 10], [1, -4, 12], [0, 12, 12],
 ];
 
 const jumpTheWall = (p) => p.x > 50 && p.z > 56 && p.z < 66;
 
-test('a full lap can be driven: gap, wall, slalom and every checkpoint', () => {
+test('a full lap can be driven: gap, wall, half walls, posts and every checkpoint', () => {
   const rig = setup();
   const race = createRace(track, cfg.start);
   const { respawnAt } = autopilot(rig, race, LAP, { jumpAt: jumpTheWall });
@@ -78,6 +78,18 @@ test('the wall across the road cannot be passed without jumping', () => {
   const rig = setup({ x: 60, z: 80, heading: 180 });
   autopilot(rig, createRace(track, cfg.start), [[60, 35, 12]], { seconds: 8 });
   assert.ok(rig.car.body.translation().z > 55);
+});
+
+test('the half wall on the first straight stops a car that does not steer round it', () => {
+  const rig = setup({ x: -3.5, z: 72, heading: 0 });
+  autopilot(rig, createRace(track, cfg.start), [[-3.5, 100, 12]], { seconds: 8 });
+  assert.ok(rig.car.body.translation().z < 86);
+});
+
+test('the post on the last bend stops a car that holds the middle of the road', () => {
+  const rig = setup({ x: 18, z: -48, heading: 315 });
+  autopilot(rig, createRace(track, cfg.start), [[0, -30, 10]], { seconds: 6 });
+  assert.ok(rig.car.body.translation().x > 8);
 });
 
 test('every checkpoint is a safe place to respawn', () => {
@@ -170,4 +182,37 @@ test('only a car down on the ground outside the road is off it', () => {
   assert.ok(at(30, 0.85, 100), 'inside the far bend');
   assert.ok(!at(30, 0.85, 130), 'on the far bend');
   assert.ok(!at(9, 3, 60), 'still in the air');
+});
+
+test('road distance runs round the oval and pointAt undoes it', () => {
+  const { oval } = track;
+  const lap = lapLength(oval);
+  assert.ok(Math.abs(lap - (240 + 60 * Math.PI)) < 1e-9);
+  assert.equal(roadDistance(oval, { x: 0, z: -6 }), 14);
+  assert.ok(Math.abs(roadDistance(oval, { x: 30, z: 130 }) - (120 + 15 * Math.PI)) < 1e-9);
+  assert.ok(Math.abs(roadDistance(oval, { x: 60, z: 100 }) - (120 + 30 * Math.PI)) < 1e-9);
+  for (let s = -5; s < lap; s += 7.3) {
+    assert.ok(Math.abs(roadDistance(oval, pointAt(oval, s)) - ((s + lap) % lap)) < 1e-6, `at ${s}`);
+  }
+});
+
+test('each post and half wall leaves room to drive past, on the road', () => {
+  const { oval, width, walls } = track;
+  const car = carWidth(cfg);
+  const passable = walls.filter((w) => width - w.width >= car);
+  assert.equal(passable.length, walls.length - 1, 'all but the one to jump');
+  for (const w of passable) {
+    const nearest = Math.max(oval.z0, Math.min(oval.z1, w.z));
+    const middle = Math.hypot(w.x - oval.x, w.z - nearest) - oval.radius;
+    // A turned post reaches further than half its width.
+    const reach = Math.abs(w.z - nearest) > 0 ? Math.hypot(w.width, w.depth) / 2 : w.width / 2;
+    const gap = Math.max(width / 2 - (middle + reach), middle - reach + width / 2);
+    assert.ok(gap > car * 1.5, `${JSON.stringify(w)} leaves ${gap}`);
+  }
+});
+
+test('the post after the start stops a car that drives at it', () => {
+  const rig = setup({ x: 4, z: 0, heading: 0 });
+  autopilot(rig, createRace(track, cfg.start), [[4, 30, 10]], { seconds: 5 });
+  assert.ok(rig.car.body.translation().z < 12);
 });

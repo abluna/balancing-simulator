@@ -16,8 +16,11 @@ export const NO_INPUT = Object.freeze({
   jump: false, // all four wheel boosters
   pitch: 0, // +1 nose down, -1 nose up
   roll: 0, // +1 roll right, -1 roll left
-  rear: false,
+  rear: false, // or a throttle, 0..1
 });
+
+/** Overall width, over the wheels. */
+export const carWidth = ({ wheels }) => 2 * wheels.x + wheels.width;
 
 export function createWorld(RAPIER, cfg) {
   const world = new RAPIER.World({ x: 0, y: -cfg.gravity, z: 0 });
@@ -26,19 +29,22 @@ export function createWorld(RAPIER, cfg) {
   world.createCollider(
     RAPIER.ColliderDesc.cuboid(halfSize, 1, halfSize).setTranslation(0, -1, 0).setFriction(friction),
   );
-  for (const { center, half, yaw, pitch } of cfg.track ? obstacleBoxes(cfg.track) : []) {
-    world.createCollider(
+  world.walls = new Set(); // handles of what a driver must not touch
+  for (const { kind, center, half, yaw, pitch } of cfg.track ? obstacleBoxes(cfg.track) : []) {
+    const collider = world.createCollider(
       RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z)
         .setTranslation(center.x, center.y, center.z)
         .setRotation(orientation(yaw, pitch))
         .setFriction(friction),
     );
+    if (kind !== 'ramp') world.walls.add(collider.handle);
   }
   return world;
 }
 
-/** Throttle (0..1) of each wheel booster. */
+/** Throttle (0..1) of each wheel booster. `input.wheels`, if given, sets each one directly. */
 export function wheelThrottles(input, tilt) {
+  if (input.wheels) return input.wheels;
   return WHEELS.map(({ side, end }) => {
     // Positive means this booster lifts the side of the car that should rise.
     const want = input.pitch * -end + input.roll * side;
@@ -47,7 +53,11 @@ export function wheelThrottles(input, tilt) {
   });
 }
 
-export function createCar(RAPIER, world, cfg) {
+// Rapier collision groups, membership << 16 | filter. A ghost is in group 2 and
+// only meets group 1, so it touches the track but never another ghost.
+const GHOST_GROUPS = 0x00020001;
+
+export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
   const { chassis: c, wheels: w, drive, boost } = cfg;
 
   const body = world.createRigidBody(
@@ -60,7 +70,7 @@ export function createCar(RAPIER, world, cfg) {
   );
   const { x, y, z } = c.half;
   const inertia = (a, b) => (c.mass / 3) * (a * a + b * b);
-  world.createCollider(
+  const hull = world.createCollider(
     RAPIER.ColliderDesc.cuboid(x, y, z).setMassProperties(
       c.mass,
       { x: 0, y: c.comY, z: 0 },
@@ -69,6 +79,7 @@ export function createCar(RAPIER, world, cfg) {
     ),
     body,
   );
+  if (ghost) hull.setCollisionGroups(GHOST_GROUPS);
 
   const vehicle = world.createVehicleController(body);
   vehicle.indexUpAxis = 1;
@@ -128,7 +139,7 @@ export function createCar(RAPIER, world, cfg) {
         vehicle.setWheelBrake(i, brake);
         vehicle.setWheelSteering(i, end > 0 ? steer : 0);
       });
-      vehicle.updateVehicle(cfg.dt);
+      vehicle.updateVehicle(cfg.dt, undefined, ghost ? GHOST_GROUPS : undefined);
       fireBoosters(input);
     },
 
@@ -160,7 +171,7 @@ export function createCar(RAPIER, world, cfg) {
 
   function fireBoosters(input) {
     const wheels = wheelThrottles(input, boost.tilt);
-    const rear = input.rear ? 1 : 0;
+    const rear = Number(input.rear);
     const burn = (wheels.reduce((a, b) => a + b, 0) * boost.wheelBurn + rear * boost.rearBurn) * cfg.dt;
 
     if (burn === 0) {

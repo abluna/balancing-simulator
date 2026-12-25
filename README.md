@@ -19,8 +19,8 @@ You need a recent browser (Chrome 123+, Safari 17.2+, Firefox 138+) and, for the
 
 ## Booster car game
 
-A 3D car with a booster at the back and one beside each wheel. Race one lap of an oval against the clock, seen from a fixed camera that looks down on the whole track: a ramp
-jump over a gap, a wall to hop and two walls to weave round. Take the five checkpoints in order
+A 3D car with a booster at the back and one beside each wheel. Race one lap of an oval against the clock, seen from above or from the driver's seat: a ramp
+jump over a gap, a wall to hop, and half walls and posts to weave round. Take the five checkpoints in order
 (the next one is yellow). Falling into the gap or touching down off the road puts you back at your last
 checkpoint while the clock keeps running. Your best time is saved in the browser.
 
@@ -40,11 +40,21 @@ Then open http://localhost:8000/game/.
 | Arrows | Tilt: up/down for nose down/up, left/right to roll |
 | `R` | Respawn at the last checkpoint |
 | `Enter` | Restart the race |
+| `C` | Switch between the track view and the driver's view |
 | Mouse drag | Turn and tilt the camera |
+| Right-drag or `Shift`-drag | Slide the camera |
+| Scroll | Zoom |
 | Double-click | Put the camera back |
 
 Fuel refills while at least two wheels are on the ground and no booster is firing. Tuning numbers
 and the track layout are in `game/config.json`.
+
+### Training a driver
+
+At http://localhost:8000/game/train.html, 40 cars at a time learn to drive the track with a small neural
+network. Press **Max** for full speed; a first lap usually takes a minute or two, and training is saved in
+the browser. Back in the game, **Watch evolved driver** replays the best one. In the driver's view a panel
+shows what the network senses and which controls it is using.
 
 ## Controls
 

@@ -35,6 +35,19 @@ export function showFlame(jet, amount) {
   }
 }
 
+/** See-through, unshadowed and behind nothing when faint; the usual look when not. */
+export function setFaint({ group }, faint, opacity) {
+  group.traverse((part) => {
+    if (!part.isMesh || part.material.blending === T.AdditiveBlending) return; // flames keep their own
+    const m = part.material;
+    m.userData.solid ??= { transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite };
+    part.userData.castShadow ??= part.castShadow;
+    Object.assign(m, faint ? { transparent: true, opacity, depthWrite: false } : m.userData.solid);
+    m.needsUpdate = true;
+    part.castShadow = !faint && part.userData.castShadow;
+  });
+}
+
 export function buildCarModel() {
   const group = new T.Group();
   const paint = new T.MeshStandardMaterial({ color: art.paint, roughness: .28, metalness: .24 });

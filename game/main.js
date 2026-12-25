@@ -1,13 +1,19 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from './config.json' with { type: 'json' };
-import { createWorld, createCar } from './car.js';
+import { createWorld, createCar, NO_INPUT } from './car.js';
 import { roadEdges } from './track.js';
-import { fitCamera, drag } from './view.js';
+import { controlCamera } from './controls.js';
 import { createBest } from './best.js';
 import { createRace, needsRespawn, formatTime } from './race.js';
-import { readInput, isShortcut } from './input.js';
+import { foul } from './foul.js';
+import { createRun } from './run.js';
+import { readInput, isShortcut, takesWheel } from './input.js';
+import { sense, think } from './brain.js';
+import { createProgress } from './progress.js';
 
+import { buildCockpit } from './cockpit.js';
+import { createInsight } from './insight.js';
 import { buildCircuit } from './circuit.js';
 import { buildCarModel, showFlame } from './model.js';
 
@@ -18,10 +24,16 @@ const DRIVE_KEYS = new Set([
 
 async function main() {
   await RAPIER.init();
-  const world = createWorld(RAPIER, cfg);
-  const car = createCar(RAPIER, world, cfg);
+  // A ghost car drives the same as any other when it is alone, and matches training.
+  let world = createWorld(RAPIER, cfg);
+  let car = createCar(RAPIER, world, cfg, { ghost: true });
+  let driver = null;
+  let watching = false;
+  let ticks = 0; // steps since the watched run began
+  let decision = NO_INPUT; // what the driver is holding
+  let run; // the watched run's progress
   const race = createRace(cfg.track, cfg.start);
-  const best = createBest(() => localStorage, 'booster-car-best-oval');
+  const best = createBest(() => localStorage, 'booster-car-best-oval-2');
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, cfg.render.pixelRatioLimit));
@@ -33,14 +45,30 @@ async function main() {
   const { gates, sun } = buildCircuit(scene);
   const outline = roadEdges(cfg.track).flat().map(({ x, z }) => ({ x, y: 0, z }));
   const { group, wheels, wheelFlames, rearFlame } = buildCarModel();
-  scene.add(group);
+  const cabin = buildCockpit();
+  cabin.root.visible = false;
+  scene.add(group, cabin.root);
+  const insight = createInsight();
+  let pass;
+  const capture = (layers) => { pass = layers; };
+  const view = document.getElementById('view');
+  view.onclick = () => {
+    const inside = !cabin.root.visible;
+    cabin.root.visible = inside;
+    group.visible = !inside;
+    document.body.classList.toggle('driving', inside);
+    view.textContent = inside ? 'Track view (C)' : 'Driver’s view (C)';
+    view.blur();
+  };
 
   const keys = new Set();
   addEventListener('keydown', (e) => {
     // A shortcut can swallow the keyup of a held key, so let go of everything.
     if (isShortcut(e)) return keys.clear();
+    if (e.code === 'KeyC' && !e.repeat) view.click();
     if (!DRIVE_KEYS.has(e.code)) return;
     e.preventDefault();
+    if (watching && takesWheel(e.code)) watch(false);
     if (e.code === 'KeyR' && !e.repeat) respawn();
     if (e.code === 'Enter' && !e.repeat) restart();
     keys.add(e.code);
@@ -48,36 +76,14 @@ async function main() {
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
-  const home = { yaw: 0, elevation: cfg.camera.elevation };
-  let angle = home;
-
-  function aim() {
-    const view = fitCamera(outline, { ...cfg.camera, ...angle }, camera.aspect);
-    camera.position.copy(view.position);
-    camera.lookAt(view.target.x, view.target.y, view.target.z);
-    sun.target.position.copy(view.target);
-    sun.position.fromArray(cfg.render.sun).add(sun.target.position);
-  }
-
-  // Drag to turn and tilt the camera; double-click to put it back.
-  const canvas = renderer.domElement;
-  canvas.style.cursor = 'grab';
-  canvas.style.touchAction = 'none';
-  canvas.addEventListener('pointerdown', (e) => canvas.setPointerCapture(e.pointerId));
-  canvas.addEventListener('pointermove', (e) => {
-    if (!canvas.hasPointerCapture(e.pointerId)) return;
-    angle = drag(angle, e.movementX, e.movementY, cfg.camera);
-    aim();
-  });
-  canvas.addEventListener('dblclick', () => {
-    angle = home;
-    aim();
-  });
+  const aim = controlCamera(renderer.domElement, camera, sun, outline, cfg);
 
   function resize() {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
+    cabin.camera.aspect = camera.aspect;
+    cabin.camera.updateProjectionMatrix();
     aim();
   }
   addEventListener('resize', resize);
@@ -98,7 +104,60 @@ async function main() {
   function restart() {
     race.restart();
     finishBox.hidden = true;
+    run = createRun(cfg, cfg.start);
+    ticks = 0;
+    pass = null;
+    decision = NO_INPUT;
+    // The driver only repeats its trained run in a world as new as the one it trained in.
+    if (watching) {
+      world.free();
+      world = createWorld(RAPIER, cfg);
+      car = createCar(RAPIER, world, cfg, { ghost: true });
+    }
     respawn();
+  }
+
+  const watchButton = document.getElementById('watch');
+  // Training in another tab may have saved a better driver since.
+  function loadDriver() {
+    if (watching) return;
+    driver = createProgress(() => localStorage, cfg).load().best;
+    watchButton.disabled = !driver;
+    watchButton.title = driver ? '' : 'Train a driver first';
+  }
+  loadDriver();
+  addEventListener('focus', loadDriver);
+  addEventListener('pageshow', loadDriver);
+  watchButton.addEventListener('click', () => {
+    watchButton.blur(); // or Space would press it again
+    loadDriver();
+    if (driver) watch(!watching);
+  });
+
+  function watch(on) {
+    watching = on;
+    watchButton.textContent = on ? 'Stop watching' : 'Watch evolved driver';
+    restart();
+  }
+
+  // The watched run starts over when it ends: finished, crashed or stuck.
+  function judge() {
+    const out = foul(RAPIER, world, car, cfg);
+    const why = run.update(car.body.translation(), ticks * cfg.dt, { out, finished: race.finished });
+    if (why === 'finished') {
+      const lap = race.time;
+      restart();
+      finishBox.textContent = `The evolved driver finished in ${formatTime(lap)}.`;
+      finishBox.hidden = false;
+    } else if (why) {
+      restart();
+    }
+  }
+
+  // As in training, the driver holds each decision for a few steps.
+  function decide() {
+    if (ticks++ % cfg.evolve.decideEvery === 0) decision = think(driver.genome, sense(car, cfg), cfg, capture);
+    return decision;
   }
 
   function step(input) {
@@ -107,7 +166,8 @@ async function main() {
     world.step();
     const after = car.body.translation();
     const wasFinished = race.finished;
-    race.update(before, after, cfg.dt, input.throttle !== 0 || input.jump || input.rear);
+    race.update(before, after, cfg.dt, watching || input.throttle !== 0 || input.jump || input.rear);
+    if (watching) return judge(); // its laps never count as the player's
     if (race.finished && !wasFinished) finish();
     if (needsRespawn(cfg, after)) respawn();
   }
@@ -136,12 +196,16 @@ async function main() {
     pending += elapsed;
     const input = readInput(keys);
     while (pending >= cfg.dt) {
-      step(input);
+      step(watching ? decide() : input);
       pending -= cfg.dt;
     }
     sync();
     showRace();
-    renderer.render(scene, camera);
+    if (cabin.root.visible) {
+      cabin.sync(group, car);
+      if (!watching || pass) insight(now, car, watching ? decision : input, pass, driver?.genome);
+    }
+    renderer.render(scene, cabin.root.visible ? cabin.camera : camera);
     speedText.textContent = Math.round(Math.abs(car.speed()) * 3.6);
     fuelBar.style.width = `${(100 * car.fuel) / cfg.boost.fuel}%`;
     requestAnimationFrame(frame);
