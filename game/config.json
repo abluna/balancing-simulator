@@ -95,5 +95,9 @@
   "camera": {
     "elevation": 50, "fov": 40, "margin": 1.15,
     "dragSpeed": 0.3, "minElevation": 15, "maxElevation": 89
+  },
+  "evolve": {
+    "hidden": 10,
+    "rayAngles": [-90, -60, -35, -15, 0, 15, 35, 60, 90], "rayRange": 40, "lookahead": 20
   }
 }
