@@ -69,5 +69,28 @@
     "rearBurn": 20,
     "refill": 35
   },
-  "camera": { "elevation": 50, "fov": 40, "margin": 1.15 }
+  "render": {
+    "pixelRatioLimit": 1.5,
+    "sun": [105, 115, -74],
+    "sunIntensity": 2.35,
+    "skyIntensity": 1.55,
+    "shadowSize": 2048,
+    "shadowExtent": 155,
+    "seed": 284,
+    "grassTile": 110,
+    "asphaltTile": 24,
+    "treeClusters": 155,
+    "treesPerCluster": 9,
+    "treeHeight": [4, 10],
+    "clearance": 17,
+    "gateHeight": 6,
+    "paint": "#ff3914",
+    "rearJetLength": 3.6,
+    "liftJetLength": 1.6,
+    "flicker": 0.22
+  },
+  "camera": {
+    "elevation": 50, "fov": 40, "margin": 1.15,
+    "dragSpeed": 0.3, "minElevation": 15, "maxElevation": 89
+  }
 }

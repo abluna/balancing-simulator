@@ -40,6 +40,8 @@ Then open http://localhost:8000/game/.
 | Arrows | Tilt: up/down for nose down/up, left/right to roll |
 | `R` | Respawn at the last checkpoint |
 | `Enter` | Restart the race |
+| Mouse drag | Turn and tilt the camera |
+| Double-click | Put the camera back |
 
 Fuel refills while at least two wheels are on the ground and no booster is firing. Tuning numbers
 and the track layout are in `game/config.json`.

@@ -1,13 +1,23 @@
 // Where to stand the fixed camera so that every given point is on screen.
 import { radians } from './track.js';
 
+/** The viewing angle after the mouse is dragged by (dx, dy) pixels. */
+export function drag({ yaw, elevation }, dx, dy, { dragSpeed, minElevation, maxElevation }) {
+  return {
+    yaw: (yaw - dx * dragSpeed) % 360,
+    elevation: Math.max(minElevation, Math.min(maxElevation, elevation + dy * dragSpeed)),
+  };
+}
+
 /**
- * The camera looks down at `elevation` degrees. A wide window looks along +x, so
- * the oval's long side runs across the screen; a tall one looks along +z.
- * `margin` above 1 leaves room around the edge.
+ * The camera looks down at `elevation` degrees, turned `yaw` degrees from its
+ * starting side: a wide window starts looking along +x, so the oval's long side
+ * runs across the screen, and a tall one along +z. `margin` above 1 leaves room
+ * around the edge.
  */
-export function fitCamera(points, { elevation, fov, margin }, aspect) {
-  const flat = aspect >= 1 ? { x: 1, z: 0 } : { x: 0, z: 1 };
+export function fitCamera(points, { elevation, fov, margin, yaw = 0 }, aspect) {
+  const turn = radians(yaw + (aspect >= 1 ? 90 : 0));
+  const flat = { x: Math.sin(turn), z: Math.cos(turn) };
   const [sin, cos] = [Math.sin(radians(elevation)), Math.cos(radians(elevation))];
   const forward = { x: flat.x * cos, y: -sin, z: flat.z * cos };
   const right = { x: -flat.z, y: 0, z: flat.x };
