@@ -94,7 +94,8 @@
   },
   "camera": {
     "elevation": 50, "fov": 40, "margin": 1.15,
-    "dragSpeed": 0.3, "minElevation": 15, "maxElevation": 89
+    "dragSpeed": 0.3, "minElevation": 15, "maxElevation": 89,
+    "zoomSpeed": 0.0015, "minZoom": 0.8, "maxZoom": 12
   },
   "evolve": {
     "population": 40, "hidden": 10, "seed": 1,

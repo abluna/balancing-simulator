@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from './config.json' with { type: 'json' };
 import { roadEdges } from './track.js';
-import { fitCamera } from './view.js';
+import { controlCamera } from './controls.js';
 import { formatTime } from './race.js';
 import { seeded, nextGeneration } from './evolve.js';
 import { createRound } from './trainer.js';
@@ -30,15 +30,13 @@ async function main() {
   const { sun } = buildCircuit(scene);
   const outline = roadEdges(cfg.track).flat().map(({ x, z }) => ({ x, y: 0, z }));
 
+  const aim = controlCamera(renderer.domElement, camera, sun, outline, cfg);
+
   function resize() {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
-    const view = fitCamera(outline, { ...cfg.camera, yaw: 0 }, camera.aspect);
-    camera.position.copy(view.position);
-    camera.lookAt(view.target.x, view.target.y, view.target.z);
-    sun.target.position.copy(view.target);
-    sun.position.fromArray(cfg.render.sun).add(sun.target.position);
+    aim();
   }
   addEventListener('resize', resize);
   resize();

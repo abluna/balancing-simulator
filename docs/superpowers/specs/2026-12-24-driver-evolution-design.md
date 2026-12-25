@@ -27,7 +27,8 @@ The car itself does not change.
 The network was chosen by the project owner.
 
 ## Training page (`game/train.html`)
-Same track and fixed camera as the game.
+Same track and camera as the game. Added during the build: full camera control
+on both pages (turn, tilt, slide, zoom to the pointer, reset).
 
 ```
 +---------------------------+

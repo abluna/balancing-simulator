@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from './config.json' with { type: 'json' };
 import { createWorld, createCar, rotate } from './car.js';
 import { roadEdges } from './track.js';
-import { fitCamera, drag } from './view.js';
+import { controlCamera } from './controls.js';
 import { createBest } from './best.js';
 import { createRace, needsRespawn, formatTime } from './race.js';
 import { readInput, isShortcut } from './input.js';
@@ -55,31 +55,7 @@ async function main() {
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
-  const home = { yaw: 0, elevation: cfg.camera.elevation };
-  let angle = home;
-
-  function aim() {
-    const view = fitCamera(outline, { ...cfg.camera, ...angle }, camera.aspect);
-    camera.position.copy(view.position);
-    camera.lookAt(view.target.x, view.target.y, view.target.z);
-    sun.target.position.copy(view.target);
-    sun.position.fromArray(cfg.render.sun).add(sun.target.position);
-  }
-
-  // Drag to turn and tilt the camera; double-click to put it back.
-  const canvas = renderer.domElement;
-  canvas.style.cursor = 'grab';
-  canvas.style.touchAction = 'none';
-  canvas.addEventListener('pointerdown', (e) => canvas.setPointerCapture(e.pointerId));
-  canvas.addEventListener('pointermove', (e) => {
-    if (!canvas.hasPointerCapture(e.pointerId)) return;
-    angle = drag(angle, e.movementX, e.movementY, cfg.camera);
-    aim();
-  });
-  canvas.addEventListener('dblclick', () => {
-    angle = home;
-    aim();
-  });
+  const aim = controlCamera(renderer.domElement, camera, sun, outline, cfg);
 
   function resize() {
     renderer.setSize(innerWidth, innerHeight);
