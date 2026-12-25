@@ -3,6 +3,7 @@
 import { createWorld, createCar, carWidth, rotate, NO_INPUT } from './car.js';
 import { createRace } from './race.js';
 import { foul } from './foul.js';
+import { createRun } from './run.js';
 import { roadDistance, lapLength, jumpWalls } from './track.js';
 import { sense, think } from './brain.js';
 
@@ -22,9 +23,7 @@ export function createRound(RAPIER, cfg, genomes) {
       car,
       genome,
       race: createRace(track, cfg.start),
-      at: roadDistance(track.oval, cfg.start), // where it was on the last step
-      travelled: 0, // net metres along the road; reversing takes it back
-      mark: { distance: 0, time: 0 }, // last time it got somewhere
+      run: createRun(cfg, cfg.start),
       distance: 0,
       jumping: 0, // 0..1, the nearest it came to clearing a wall it had to jump
       score: 0,
@@ -71,20 +70,11 @@ export function createRound(RAPIER, cfg, genomes) {
     const speed = car.speed();
     runner.accel += ((speed - runner.speed) / dt - runner.accel) * smoothing;
     runner.speed = speed;
-    const s = roadDistance(track.oval, p);
-    let change = s - runner.at;
-    if (change > lap / 2) change -= lap;
-    if (change <= -lap / 2) change += lap;
-    runner.at = s;
-    // A car that has fouled gains nothing from the step that did it.
     const out = foul(RAPIER, world, car, cfg);
-    if (!out) {
-      runner.travelled += change;
-      runner.distance = Math.max(runner.distance, runner.travelled);
-    }
-
     race.update(before, p, dt, true);
-    runner.jumping = Math.max(runner.jumping, jumping(car, s));
+    const why = runner.run.update(p, time, { out, finished: race.finished });
+    runner.distance = runner.run.distance;
+    runner.jumping = Math.max(runner.jumping, jumping(car, roadDistance(track.oval, p)));
     // Average speed counts in proportion to the lap covered, or a quick crash would pay.
     const pace = (runner.distance / time) * Math.min(1, runner.distance / lap);
     runner.score = runner.distance + evolve.speedBonus * pace + evolve.jump.credit * runner.jumping;
@@ -94,13 +84,7 @@ export function createRound(RAPIER, cfg, genomes) {
       runner.score = lap + evolve.finishBonus + evolve.timeBonus * (evolve.maxSeconds - race.time);
     }
 
-    if (runner.distance >= runner.mark.distance + evolve.stallDistance) {
-      runner.mark = { distance: runner.distance, time };
-    }
-    if (out) stop(runner, out);
-    else if (race.finished) stop(runner, 'finished');
-    else if (time - runner.mark.time >= evolve.stallSeconds - dt / 2) stop(runner, 'stalled');
-    else if (time >= evolve.maxSeconds - dt / 2) stop(runner, 'timeout');
+    if (why) stop(runner, why);
   }
 
   const round = {

@@ -7,6 +7,7 @@ import { controlCamera } from './controls.js';
 import { createBest } from './best.js';
 import { createRace, needsRespawn, formatTime } from './race.js';
 import { foul } from './foul.js';
+import { createRun } from './run.js';
 import { readInput, isShortcut, takesWheel } from './input.js';
 import { sense, think } from './brain.js';
 import { createProgress } from './progress.js';
@@ -26,11 +27,11 @@ async function main() {
   // A ghost car drives the same as any other when it is alone, and matches training.
   let world = createWorld(RAPIER, cfg);
   let car = createCar(RAPIER, world, cfg, { ghost: true });
-  const driver = createProgress(() => localStorage, cfg).load().best;
+  let driver = null;
   let watching = false;
   let ticks = 0; // steps since the watched run began
   let decision = NO_INPUT; // what the driver is holding
-  let still = 0; // seconds the watched car has been going nowhere
+  let run; // the watched run's progress
   const race = createRace(cfg.track, cfg.start);
   const best = createBest(() => localStorage, 'booster-car-best-oval-2');
 
@@ -103,7 +104,7 @@ async function main() {
   function restart() {
     race.restart();
     finishBox.hidden = true;
-    still = 0;
+    run = createRun(cfg, cfg.start);
     ticks = 0;
     pass = null;
     decision = NO_INPUT;
@@ -117,11 +118,20 @@ async function main() {
   }
 
   const watchButton = document.getElementById('watch');
-  watchButton.disabled = !driver;
-  if (!driver) watchButton.title = 'Train a driver first';
+  // Training in another tab may have saved a better driver since.
+  function loadDriver() {
+    if (watching) return;
+    driver = createProgress(() => localStorage, cfg).load().best;
+    watchButton.disabled = !driver;
+    watchButton.title = driver ? '' : 'Train a driver first';
+  }
+  loadDriver();
+  addEventListener('focus', loadDriver);
+  addEventListener('pageshow', loadDriver);
   watchButton.addEventListener('click', () => {
     watchButton.blur(); // or Space would press it again
-    watch(!watching);
+    loadDriver();
+    if (driver) watch(!watching);
   });
 
   function watch(on) {
@@ -132,14 +142,14 @@ async function main() {
 
   // The watched run starts over when it ends: finished, crashed or stuck.
   function judge() {
-    still = Math.abs(car.speed()) < cfg.evolve.stallDistance ? still + cfg.dt : 0;
     const out = foul(RAPIER, world, car, cfg);
-    if (race.finished && !out) {
+    const why = run.update(car.body.translation(), ticks * cfg.dt, { out, finished: race.finished });
+    if (why === 'finished') {
       const lap = race.time;
       restart();
       finishBox.textContent = `The evolved driver finished in ${formatTime(lap)}.`;
       finishBox.hidden = false;
-    } else if (out || still >= cfg.evolve.stallSeconds || race.time >= cfg.evolve.maxSeconds) {
+    } else if (why) {
       restart();
     }
   }

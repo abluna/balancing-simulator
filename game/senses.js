@@ -2,7 +2,7 @@ import { radians } from './track.js';
 
 const names = [
   'Jump proximity', 'Speed', 'Sideways slip', 'Road turn', 'Road alignment',
-  'Wheels down', 'Fuel', 'Height', 'Climb rate', 'Pitch', 'Roll', 'Pitch rate', 'Roll rate',
+  'Wheels down', 'Fuel', 'Height', 'Climb rate', 'Pitch', 'Roll', 'Nose-down rate', 'Roll rate',
 ];
 const positive = new Set(['Jump proximity', 'Wheels down', 'Fuel']);
 

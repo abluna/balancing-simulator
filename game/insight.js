@@ -1,6 +1,6 @@
 import cfg from './config.json' with { type: 'json' };
 import { sense } from './brain.js';
-import { wheelThrottles, WHEELS } from './car.js';
+import { WHEELS } from './car.js';
 import { readings, strongest } from './senses.js';
 
 const blue = '#59cbff', orange = '#ffad55', pale = '#dbe7f2', muted = '#9cafc2';
@@ -112,10 +112,9 @@ export function createInsight() {
       label(name, 210, y(outputs, i)+4));
   }
 
-  function controls(input, top) {
+  function controls(input, car, top) {
     c.save();
     c.translate(0, top);
-    const levels = wheelThrottles(input, cfg.boost.tilt);
     rect(37, 8, 40, 72, '#61758a');
     rect(42, 22, 30, 32, '#182638');
     label('▲', 57, 36, pale, 'center');
@@ -124,8 +123,8 @@ export function createInsight() {
       rect(x-14, y+23, 28, -23*v, '#b65110');
       label(Math.round(100*v), x, y+16, 'white', 'center');
     }
-    WHEELS.forEach(({ side, end }, i) => jet(57-34*side, 33-24*end, levels[i]));
-    jet(57, 75, Number(input.rear));
+    WHEELS.forEach(({ side, end }, i) => jet(57-34*side, 33-24*end, car.wheelBoost[i]));
+    jet(57, 75, car.rearBoost);
     label('Boosters %', 57, 113, muted, 'center');
     const { throttle, steer, pitch, roll } = input;
     label(throttle > 0 ? 'Throttle' : throttle < 0 ? 'Brake / reverse' : 'Coasting', 118, 22);
@@ -148,7 +147,7 @@ export function createInsight() {
     fan(rays);
     bars(rows);
     network(pass, genome);
-    controls(input, pass ? 524 : 390);
+    controls(input, car, pass ? 524 : 390);
     canvas.style.height = pass ? '648px' : '512px';
   };
 }

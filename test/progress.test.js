@@ -98,11 +98,30 @@ test('progress saved before there was a chart keeps training', () => {
   assert.deepEqual(state.history, []);
 });
 
-test('changed scoring keeps the drivers but not the best', () => {
+test('changed scoring or physics keeps the drivers but not the best', () => {
+  const { evolve } = cfg;
+  const changes = {
+    speed: { evolve: { ...evolve, speedBonus: evolve.speedBonus + 1 } },
+    'time limit': { evolve: { ...evolve, maxSeconds: 60 } },
+    engine: { drive: { ...cfg.drive, engineForce: 900 } },
+    start: { start: { ...cfg.start, z: -8 } },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const store = memory();
+    const saved = trained(store.get);
+    const state = createProgress(store.get, { ...cfg, ...change }).load();
+    assert.deepEqual(state.search, saved.search, name);
+    assert.equal(state.best, null, name);
+  }
+});
+
+test('changed drawing or search settings keep the best', () => {
   const store = memory();
-  const saved = trained(store.get);
-  const config = { ...cfg, evolve: { ...cfg.evolve, speedBonus: cfg.evolve.speedBonus + 1 } };
-  const state = createProgress(store.get, config).load();
-  assert.deepEqual(state.search, saved.search);
-  assert.equal(state.best, null);
+  trained(store.get);
+  const config = {
+    ...cfg,
+    camera: { ...cfg.camera, fov: 50 },
+    evolve: { ...cfg.evolve, seed: cfg.evolve.seed + 1, speeds: [1] },
+  };
+  assert.equal(createProgress(store.get, config).load().best.score, 300);
 });

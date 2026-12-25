@@ -1,5 +1,7 @@
 # Evolving a neural network driver
 
+> Superseded in part: the search is now separable CMA-ES, scores count speed and jumps, and the network has one output per booster. See `CLAUDE.md` and the code.
+
 ## Intent
 Use a genetic algorithm to evolve a driver for the booster car until it can get
 round the track, and watch it happen: every car of a round on screen at once.

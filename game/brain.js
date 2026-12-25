@@ -25,10 +25,7 @@ export function rearWeights(cfg) {
   return [start, start + cfg.evolve.hidden + 1];
 }
 
-/** Distance along a flat ray to the nearest box, or `range` if there is none. */
-export const rayDistance = (boxes, origin, heading, range) => rayHit(boxes, origin, heading, range).distance;
-
-/** The same ray with the height of the top of what it hits, 0 for nothing. */
+/** Distance along a flat ray to the nearest box, or `range`, and the height of its top, or 0. */
 export function rayHit(boxes, origin, heading, range) {
   const dx = Math.sin(heading);
   const dz = Math.cos(heading);

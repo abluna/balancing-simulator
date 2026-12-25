@@ -43,19 +43,13 @@ async function main() {
   addEventListener('resize', resize);
   resize();
 
-  const models = [];
   let solid = -1;
-  // One model per car; a saved population may differ in size from a fresh one.
-  function fillModels() {
-    while (models.length < state.genomes.length) {
-      const model = buildCarModel();
-      setFaint(model, true, evolve.faintOpacity);
-      scene.add(model.group);
-      models.push(model);
-    }
-    models.forEach((model, i) => (model.group.visible = i < state.genomes.length));
-  }
-  fillModels();
+  const models = state.genomes.map(() => {
+    const model = buildCarModel();
+    setFaint(model, true, evolve.faintOpacity);
+    scene.add(model.group);
+    return model;
+  });
 
   // Stacked see-through cars add up to a solid one, so the leader is also pointed at.
   const arrow = new THREE.Mesh(
@@ -94,7 +88,6 @@ async function main() {
     drawChart();
     round.free();
     round = createRound(RAPIER, cfg, state.genomes);
-    fillModels();
   });
 
   function nextRound() {

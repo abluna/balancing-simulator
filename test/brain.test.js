@@ -5,7 +5,7 @@ import cfg from '../game/config.json' with { type: 'json' };
 import { createWorld, createCar, NO_INPUT } from '../game/car.js';
 import { createRace } from '../game/race.js';
 import { obstacleBoxes } from '../game/track.js';
-import { rayDistance, rayHit, inputCount, genomeLength, sense, think, coordinate, rearWeights } from '../game/brain.js';
+import { rayHit, inputCount, genomeLength, sense, think, coordinate, rearWeights } from '../game/brain.js';
 
 before(() => RAPIER.init());
 
@@ -23,13 +23,13 @@ function settled(spawn) {
 }
 
 test('a ray reports the wall ahead', () => {
-  const d = rayDistance(boxes, { x: -3.5, z: 72 }, 0, 40);
+  const d = rayHit(boxes, { x: -3.5, z: 72 }, 0, 40).distance;
   assert.ok(Math.abs(d - 13.7) < 1e-6, `${d}`); // wall face at z 86 - 0.3
 });
 
 test('a ray finds the barrier to the side, and nothing beyond its range', () => {
-  assert.ok(Math.abs(rayDistance(boxes, { x: 0, z: 10 }, Math.PI / 2, 40) - 6.75) < 0.05);
-  assert.equal(rayDistance(boxes, { x: 0, z: 0 }, 0, 10), 10);
+  assert.ok(Math.abs(rayHit(boxes, { x: 0, z: 10 }, Math.PI / 2, 40).distance - 6.75) < 0.05);
+  assert.equal(rayHit(boxes, { x: 0, z: 0 }, 0, 10).distance, 10);
 });
 
 test('the network is sized from the config', () => {

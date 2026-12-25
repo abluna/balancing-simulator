@@ -9,8 +9,11 @@ export function createProgress(getStorage, cfg) {
   const { evolve } = cfg;
   const length = genomeLength(cfg);
   const shape = JSON.stringify([inputCount(cfg), length, evolve.rayAngles]);
-  const { finishBonus, timeBonus, speedBonus, jump } = evolve;
-  const track = JSON.stringify([cfg.track, finishBonus, timeBonus, speedBonus, jump]);
+  // Everything that decides how a driver drives and scores: all but the drawing,
+  // and the settings that only steer the search or the page.
+  const { render, camera, cockpit, insight, evolve: _, ...world } = cfg;
+  const { population, seed, sigma, boosterTrim, rearAfterLaps, speeds, faintOpacity, maxChunk, marker, ...rules } = evolve;
+  const track = JSON.stringify([world, rules]);
   const fits = (genome) => Array.isArray(genome) && genome.length === length && genome.every(Number.isFinite);
   const works = (s) => ['mean', 'variance', 'drift', 'trail'].every((k) => fits(s[k])) && s.sigma > 0;
   // The drivers follow from the search and the round, so they are not stored.
@@ -28,7 +31,7 @@ export function createProgress(getStorage, cfg) {
         const saved = JSON.parse(getStorage().getItem(KEY));
         const { round, search, best } = saved;
         if (saved.shape !== shape || !Number.isInteger(round) || !works(search)) return fresh();
-        // A score from another track, or scored another way, says nothing here.
+        // A score from another track or car, or scored another way, says nothing here.
         const sameTrack = saved.track === track;
         const keep = sameTrack && best && fits(best.genome);
         const rounds = sameTrack && Array.isArray(saved.history) ? saved.history : [];
