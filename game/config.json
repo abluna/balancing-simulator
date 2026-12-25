@@ -1,0 +1,97 @@
+{
+  "dt": 0.016666666666666666,
+  "gravity": 9.81,
+  "start": { "x": 0, "y": 1.2, "z": -6, "heading": 0 },
+  "fallLimit": -20,
+  "ground": { "halfSize": 500, "friction": 1 },
+  "track": {
+    "width": 14,
+    "offRoadBelow": 1.2,
+    "oval": { "x": 30, "z0": -20, "z1": 100, "radius": 30, "bendSegments": 16 },
+    "barrier": { "height": 1, "thickness": 0.5 },
+    "rampThickness": 0.4,
+    "ramps": [
+      { "x": 0, "width": 13.5, "z0": 25, "z1": 35, "y0": 0, "y1": 2 },
+      { "x": 0, "width": 13.5, "z0": 43, "z1": 53, "y0": 2, "y1": 0 }
+    ],
+    "walls": [
+      { "x": 60, "z": 55, "width": 13.5, "height": 1.2, "depth": 0.6 },
+      { "x": 56.5, "z": 5, "width": 7, "height": 2, "depth": 0.6 },
+      { "x": 63.5, "z": -13, "width": 7, "height": 2, "depth": 0.6 }
+    ],
+    "hazards": [
+      { "x": 0, "width": 14, "z0": 35, "z1": 43, "below": 1.2 }
+    ],
+    "checkpoints": [
+      { "x": 0, "z": 70, "heading": 0 },
+      { "x": 30, "z": 130, "heading": 90 },
+      { "x": 60, "z": 25, "heading": 180 },
+      { "x": 30, "z": -50, "heading": 270 },
+      { "x": 0, "z": 0, "heading": 0 }
+    ]
+  },
+  "chassis": {
+    "mass": 600,
+    "half": { "x": 0.9, "y": 0.3, "z": 1.8 },
+    "comY": -0.2,
+    "linearDamping": 0.1,
+    "angularDamping": 0.8
+  },
+  "wheels": {
+    "x": 1.0,
+    "y": -0.15,
+    "z": 1.3,
+    "radius": 0.4,
+    "width": 0.3,
+    "suspensionRest": 0.35,
+    "suspensionTravel": 0.3,
+    "suspensionStiffness": 30,
+    "suspensionCompression": 3,
+    "suspensionRelaxation": 4,
+    "suspensionMaxForce": 100000,
+    "frictionSlip": 2,
+    "sideStiffness": 1
+  },
+  "drive": {
+    "engineForce": 1100,
+    "maxSpeed": 35,
+    "maxReverseSpeed": 10,
+    "brake": 18,
+    "coastBrake": 1.5,
+    "maxSteer": 0.55,
+    "steerFadeSpeed": 18
+  },
+  "boost": {
+    "wheelThrust": 2400,
+    "rearThrust": 4500,
+    "tilt": 0.3,
+    "fuel": 100,
+    "wheelBurn": 8,
+    "rearBurn": 20,
+    "refill": 35
+  },
+  "render": {
+    "pixelRatioLimit": 1.5,
+    "sun": [105, 115, -74],
+    "sunIntensity": 2.35,
+    "skyIntensity": 1.55,
+    "shadowSize": 2048,
+    "shadowExtent": 155,
+    "seed": 284,
+    "grassTile": 110,
+    "asphaltTile": 24,
+    "treeClusters": 155,
+    "treesPerCluster": 9,
+    "treeHeight": [4, 10],
+    "clearance": 17,
+    "gateHeight": 6,
+    "paint": "#ff3914",
+    "rearJetLength": 3.6,
+    "liftJetLength": 1.6,
+    "flicker": 0.22
+  },
+  "camera": {
+    "elevation": 50, "fov": 40, "margin": 1.15,
+    "dragSpeed": 0.3, "minElevation": 15, "maxElevation": 89
+  }
+}

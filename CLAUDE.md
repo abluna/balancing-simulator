@@ -5,14 +5,16 @@ A double inverted-pendulum simulator: two stacked sticks (hinged at a joint mass
 
 Physics: Lagrangian model of cart + lower stick + joint mass + upper stick + tank (rigid mass) + first-mode sloshing mass on a spring/damper (Abramson/Housner equivalent mechanical model). Wind: seeded random gusts (smooth sin² envelope, random direction/peak/length) apply a drag force ½ρ·Cd·A·v|v| at the tank center; the PRNG (mulberry32) and schedule are identical in JS and Python so both suites check a golden wind scenario. Tank/liquid constants are derived in `derive()` from `tank.*` in `config.json`; `energy()` exists for conservation tests.
 
+`game/` is a separate 3D booster-car game: Three.js drawing, Rapier physics. `game/car.js` is the physics (no DOM), `game/track.js` the track geometry, `game/race.js` checkpoints, timing and when to respawn, `game/input.js` key handling, `game/best.js` the saved best time, `game/view.js` the fixed camera's placement, `game/circuit.js` the track and scenery meshes, `game/model.js` the car model, `game/main.js` the render loop and input, `game/config.json` its tunables and track layout; tests are in `test/car.test.js`, `test/track.test.js` (which drives a full lap), `test/view.test.js` and `test/best.test.js`. It shares no code with the simulator.
+
 ## Tech stack
-Plain JavaScript (ES modules) + HTML canvas for the interactive sim; stdlib-only Python in `tools/` for offline tuning. No dependencies. Needs JSON import attributes: Node >= 20.10 for tests, and a recent browser (Chrome 123+, Safari 17.2+, Firefox 138+). Node's built-in test runner / unittest.
+Plain JavaScript (ES modules) + HTML canvas for the interactive sim; stdlib-only Python in `tools/` for offline tuning. The simulator has no dependencies; `game/` uses `three` and `@dimforge/rapier3d-compat`, loaded in the browser from `node_modules` through an import map. Needs JSON import attributes: Node >= 20.10 for tests, and a recent browser (Chrome 123+, Safari 17.2+, Firefox 138+). Node's built-in test runner / unittest.
 
 Layout: `src/config.json` (tunables, shared by JS and Python; `config.js` re-exports it), `src/sim.js` (pure physics), `src/liquid.js` (water shape for drawing: level surface in a closed tank), `src/swingup.js` (Straighten-up planner, JS only: `tools/sim.py` mirrors the physics and auto-balance, not this), `src/main.js` (UI/input), `index.html`, `test/`, `tools/` (`sim.py` port of sim.js, `tune.py` LQR gain design, `test_sim.py`). Keep `tools/sim.py` in step with `src/sim.js` (both suites check the same golden scenario).
 
 ## Commands
-- Install: none
-- Run: `npm start`, then open http://localhost:8000
+- Install: `npm install` (only the game and its tests need it)
+- Run: `npm start`, then open http://localhost:8000 (game: http://localhost:8000/game/)
 - Test: `npm test` and `cd tools && python3 -m unittest -q test_sim`
 - Design gains (LQR on the linearised sim, then scored on pushes and gusts): `cd tools && python3 tune.py`; paste its `controller` block into `src/config.json`
 
