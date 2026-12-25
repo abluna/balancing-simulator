@@ -20,7 +20,7 @@ You need a recent browser (Chrome 123+, Safari 17.2+, Firefox 138+) and, for the
 ## Booster car game
 
 A 3D car with a booster at the back and one beside each wheel. Race one lap of an oval against the clock, seen from a fixed camera that looks down on the whole track: a ramp
-jump over a gap, a wall to hop and two walls to weave round. Take the five checkpoints in order
+jump over a gap, a wall to hop, and half walls and posts to weave round. Take the five checkpoints in order
 (the next one is yellow). Falling into the gap or touching down off the road puts you back at your last
 checkpoint while the clock keeps running. Your best time is saved in the browser.
 

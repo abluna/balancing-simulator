@@ -19,7 +19,11 @@
       { "x": 56.5, "z": 5, "width": 7, "height": 2, "depth": 0.6 },
       { "x": 63.5, "z": -13, "width": 7, "height": 2, "depth": 0.6 },
       { "x": -3.5, "z": 86, "width": 7, "height": 2, "depth": 0.6 },
-      { "x": 8.8, "z": -41.2, "width": 3, "height": 2, "depth": 3 }
+      { "x": 8.8, "z": -41.2, "width": 3, "height": 2, "depth": 3 },
+      { "x": 63.5, "z": 84, "width": 7, "height": 2, "depth": 0.6 },
+      { "x": 55.3, "z": -41.2, "width": 3, "height": 2, "depth": 3 },
+      { "x": -3.8, "z": -17, "width": 3, "height": 2, "depth": 3 },
+      { "x": 4, "z": 12, "width": 3, "height": 2, "depth": 3 }
     ],
     "hazards": [
       { "x": 0, "width": 14, "z0": 35, "z1": 43, "below": 1.2 }
@@ -103,7 +107,7 @@
   },
   "insight": { "hz": 15, "inputLines": 24, "outputLines": 14 },
   "evolve": {
-    "population": 40, "hidden": 10, "seed": 3000, "sigma": 0.5,
+    "population": 40, "hidden": 10, "seed": 2, "sigma": 0.5,
     "decideEvery": 4, "boosterGain": 3, "boosterTrim": 0.3, "rearReserve": 0.5, "rearAfterLaps": 5,
     "jump": { "credit": 60, "within": 18, "past": 2.3, "thrustShare": 0.3, "restHeight": 0.78, "clearance": 0.15 },
     "maxSeconds": 90, "stallSeconds": 4, "stallDistance": 1, "finishBonus": 500, "timeBonus": 10, "speedBonus": 1.5,

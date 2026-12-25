@@ -132,12 +132,12 @@ function put(position, config = cfg) {
 
 test('touching a wall or a barrier is an instant fail', () => {
   assert.equal(put({ x: -3.5, y: 0.85, z: 83.9 }), 'hit', 'nose on the half wall');
-  assert.equal(put({ x: 5.7, y: 0.85, z: 10 }), 'hit', 'wheels on a barrier');
+  assert.equal(put({ x: 5.7, y: 0.85, z: 3 }), 'hit', 'wheels on a barrier');
   assert.equal(put({ x: 60, y: 1.7, z: 55 }), 'hit', 'clipping the top of the jump wall');
 });
 
 test('passing close, or well over a wall, is no fail', () => {
-  assert.equal(put({ x: 5.3, y: 0.85, z: 10 }), null);
+  assert.equal(put({ x: 5.3, y: 0.85, z: 3 }), null);
   assert.equal(put({ x: -3.5, y: 0.85, z: 83 }), null);
   assert.equal(put({ x: 60, y: 3, z: 55 }), null);
 });

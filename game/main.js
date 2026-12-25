@@ -32,7 +32,7 @@ async function main() {
   let decision = NO_INPUT; // what the driver is holding
   let still = 0; // seconds the watched car has been going nowhere
   const race = createRace(cfg.track, cfg.start);
-  const best = createBest(() => localStorage, 'booster-car-best-oval');
+  const best = createBest(() => localStorage, 'booster-car-best-oval-2');
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, cfg.render.pixelRatioLimit));
