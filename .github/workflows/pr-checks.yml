@@ -1,0 +1,73 @@
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# A newer push replaces the run for the older one.
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: if [ -f package-lock.json ]; then npm ci; fi
+      - run: npm test
+      - run: cd tools && python3 -m unittest -q test_sim
+
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          # Set one of these two repository secrets.
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Review pull request #${{ github.event.pull_request.number }}. Read the change with
+            `git diff origin/${{ github.base_ref }}...HEAD` and whatever files you need around it.
+            Look for bugs, security problems, broken documented behaviour, and behaviour changes
+            without tests. Do not edit anything.
+
+            Set verdict to "fail" only for a problem that should block the merge; style points
+            and small suggestions do not. In summary, list each finding with its file and line,
+            most serious first, or say that you found none.
+          claude_args: |
+            --model claude-opus-5-6
+            --permission-mode default
+            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*)"
+            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"}},"required":["verdict","summary"]}'
+
+      - name: Pass or fail on the verdict
+        if: ${{ !cancelled() }}
+        env:
+          REVIEW: ${{ steps.claude.outputs.structured_output }}
+          REPORT: ${{ runner.temp }}/review.md
+        run: bash .github/review-gate.sh
+
+      - name: Post the review on the pull request
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ runner.temp }}/review.md
+          PR: ${{ github.event.pull_request.number }}
+        # A comment that cannot be posted must not change the verdict.
+        run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$REPORT" || true

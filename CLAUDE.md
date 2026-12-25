@@ -18,6 +18,8 @@ Layout: `src/config.json` (tunables, shared by JS and Python; `config.js` re-exp
 - Test: `npm test` and `cd tools && python3 -m unittest -q test_sim`
 - Design gains (LQR on the linearised sim, then scored on pushes and gusts): `cd tools && python3 tune.py`; paste its `controller` block into `src/config.json`
 
+Pull requests run `.github/workflows/pr-checks.yml`: the tests, and a Claude review that fails unless its verdict is "pass" (`.github/review-gate.sh`).
+
 ## Conventions
 - Keep changes small and focused; one commit per logical change.
 - Add or update tests alongside behavior changes.
