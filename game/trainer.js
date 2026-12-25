@@ -1,14 +1,16 @@
 // One round of training: every genome drives its own ghost car from the start in
 // one physics world, until each has stopped. No DOM here.
-import { createWorld, createCar, rotate, NO_INPUT } from './car.js';
-import { createRace, needsRespawn } from './race.js';
-import { roadDistance, lapLength, offRoad } from './track.js';
+import { createWorld, createCar, NO_INPUT } from './car.js';
+import { createRace } from './race.js';
+import { foul } from './foul.js';
+import { roadDistance, lapLength } from './track.js';
 import { sense, think } from './brain.js';
 
 /** A fresh world per round, so a driver kept from the last one repeats its run. */
 export function createRound(RAPIER, cfg, genomes) {
   const { track, evolve, dt } = cfg;
   const world = createWorld(RAPIER, cfg);
+  const smoothing = Math.min(1, dt * 8); // so a bump does not flicker the readout
   const lap = lapLength(track.oval);
   let steps = 0;
 
@@ -27,12 +29,15 @@ export function createRound(RAPIER, cfg, genomes) {
       lapTime: null,
       stopped: null,
       input: NO_INPUT, // what the driver pressed on the last step
+      speed: 0,
+      accel: 0, // m/s², forwards
     };
   });
 
   function stop(runner, why) {
     runner.stopped = why;
     runner.input = NO_INPUT;
+    runner.accel = 0;
     runner.car.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
     runner.car.wheelBoost = [0, 0, 0, 0];
     runner.car.rearBoost = 0;
@@ -41,21 +46,24 @@ export function createRound(RAPIER, cfg, genomes) {
   function judge(runner, before, time) {
     const { car, race } = runner;
     const p = car.body.translation();
+    const speed = car.speed();
+    runner.accel += ((speed - runner.speed) / dt - runner.accel) * smoothing;
+    runner.speed = speed;
     const s = roadDistance(track.oval, p);
     let change = s - runner.at;
     if (change > lap / 2) change -= lap;
     if (change <= -lap / 2) change += lap;
     runner.at = s;
-    // Only metres covered over the road count, so a shortcut through the air is
-    // not paid out on landing. Height is ignored: flying over grass is off it too.
-    if (!offRoad(track, { x: p.x, y: 0, z: p.z })) {
+    // A car that has fouled gains nothing from the step that did it.
+    const out = foul(RAPIER, world, car, cfg);
+    if (!out) {
       runner.travelled += change;
       runner.distance = Math.max(runner.distance, runner.travelled);
     }
 
     race.update(before, p, dt, true);
     runner.score = runner.distance;
-    if (race.finished) {
+    if (race.finished && !out) {
       runner.lapTime = race.time;
       runner.score += evolve.finishBonus + evolve.timeBonus * (evolve.maxSeconds - race.time);
     }
@@ -63,9 +71,8 @@ export function createRound(RAPIER, cfg, genomes) {
     if (runner.distance >= runner.mark.distance + evolve.stallDistance) {
       runner.mark = { distance: runner.distance, time };
     }
-    if (race.finished) stop(runner, 'finished');
-    else if (needsRespawn(cfg, p)) stop(runner, 'off');
-    else if (rotate(car.body.rotation(), { x: 0, y: 1, z: 0 }).y < 0.2) stop(runner, 'flipped');
+    if (out) stop(runner, out);
+    else if (race.finished) stop(runner, 'finished');
     else if (time - runner.mark.time >= evolve.stallSeconds - dt / 2) stop(runner, 'stalled');
     else if (time >= evolve.maxSeconds - dt / 2) stop(runner, 'timeout');
   }

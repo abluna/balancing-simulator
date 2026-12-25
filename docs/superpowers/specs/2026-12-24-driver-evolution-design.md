@@ -55,12 +55,16 @@ on both pages (turn, tilt, slide, zoom to the pointer, reset).
 - **Inputs:** distances to walls and barriers along a fan of rays; distance to
   the gap ahead (it is not solid, so rays miss it); speed; sideways speed;
   direction of the road a short way ahead; whether the wheels are down; fuel.
+  Added after the build: the car's height and up-and-down speed, and the height
+  of what each ray hits.
 - **Network:** one hidden layer.
 - **Outputs:** throttle/brake, steering, jump. No rear booster or tilt at first.
 
 ## Scoring and rounds
 - Score is the furthest distance reached along the road's centre line. Finishing
   a lap adds a bonus that is larger for a faster time.
+- Added after the build: touching a wall or barrier, or being outside the
+  track at any height, fails a driver at once. It keeps the distance it had.
 - A car stops when it leaves the road, drops into the gap, lands on its roof,
   makes no progress for a few seconds, finishes, or hits the time limit.
 - Next round: the best few are kept unchanged; the rest are bred from good

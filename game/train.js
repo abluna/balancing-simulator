@@ -9,6 +9,7 @@ import { seeded, nextGeneration } from './evolve.js';
 import { createRound } from './trainer.js';
 import { createProgress } from './progress.js';
 import { plot, nearest } from './chart.js';
+import { motion } from './readout.js';
 import { buildCircuit } from './circuit.js';
 import { buildCarModel, setFaint, showFlame } from './model.js';
 
@@ -173,8 +174,18 @@ async function main() {
   });
   drawChart();
 
-  const WHY = { off: 'off the road', flipped: 'flipped over', stalled: 'stuck', timeout: 'out of time', finished: 'finished' };
-  function showControls({ input, stopped }) {
+  const WHY = { hit: 'touched a wall', off: 'left the track', flipped: 'flipped over', stalled: 'stuck', timeout: 'out of time', finished: 'finished' };
+  const boosters = [...el('boosters').querySelectorAll('.booster')]; // wheel order, then rear
+  const TURNS = { left: '⬅ Turning left', right: 'Turning right ➡', straight: '⬆ Going straight' };
+  const PACES = { 'speeding up': '▲ Speeding up', 'slowing down': '▼ Slowing down', steady: '● Steady speed' };
+  function showControls({ input, stopped, accel, car }) {
+    const firing = [...car.wheelBoost, car.rearBoost].map((u) => u > 0);
+    boosters.forEach((shape, i) => shape.classList.toggle('on', firing[i]));
+    const count = firing.filter(Boolean).length;
+    el('firing').textContent = count === 0 ? 'No boosters firing' : `${count} of 5 boosters firing`;
+    const { turn, pace } = motion(input, accel);
+    el('turn').textContent = TURNS[turn];
+    el('pace').textContent = PACES[pace];
     el('forward').classList.toggle('on', input.throttle > 0);
     el('back').classList.toggle('on', input.throttle < 0);
     el('jump').classList.toggle('on', input.jump);

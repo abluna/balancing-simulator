@@ -4,18 +4,27 @@ import { rotate, NO_INPUT } from './car.js';
 import { obstacleBoxes, roadDistance, pointAt, lapLength, radians } from './track.js';
 
 const OUTPUTS = 3;
-const SIDEWAYS_SCALE = 10; // m/s that reads as 1
+// What reads as 1 for each sense.
+const SIDEWAYS_SCALE = 10; // m/s
+const CLIMB_SCALE = 10; // m/s
+const HEIGHT_SCALE = 3; // m the car is above the ground
+const TOP_SCALE = 2; // m tall, the highest wall
 
-export const inputCount = ({ evolve }) => evolve.rayAngles.length + 7;
+// Each ray gives a distance and a height; nine senses are about the car itself.
+export const inputCount = ({ evolve }) => evolve.rayAngles.length * 2 + 9;
 
 export const genomeLength = (cfg) =>
   (inputCount(cfg) + 1) * cfg.evolve.hidden + (cfg.evolve.hidden + 1) * OUTPUTS;
 
 /** Distance along a flat ray to the nearest box, or `range` if there is none. */
-export function rayDistance(boxes, origin, heading, range) {
+export const rayDistance = (boxes, origin, heading, range) => rayHit(boxes, origin, heading, range).distance;
+
+/** The same ray with the height of the top of what it hits, 0 for nothing. */
+export function rayHit(boxes, origin, heading, range) {
   const dx = Math.sin(heading);
   const dz = Math.cos(heading);
   let nearest = range;
+  let top = 0;
   for (const { center, half, yaw } of boxes) {
     // The ray in the box's own frame.
     const sin = Math.sin(yaw);
@@ -37,9 +46,12 @@ export function rayDistance(boxes, origin, heading, range) {
       enter = Math.max(enter, Math.min(a, b));
       leave = Math.min(leave, Math.max(a, b));
     }
-    if (enter <= leave) nearest = enter;
+    if (enter <= leave) {
+      nearest = enter;
+      top = center.y + half.y;
+    }
   }
-  return nearest;
+  return { distance: nearest, top };
 }
 
 // Ramps are for driving over, so the rays only see walls and barriers.
@@ -74,10 +86,11 @@ export function sense(car, cfg) {
   const s = roadDistance(track.oval, p);
   const target = pointAt(track.oval, s + evolve.lookahead);
   const turn = Math.atan2(target.x - p.x, target.z - p.z) - heading;
+  const hits = evolve.rayAngles.map((a) =>
+    rayHit(solids(track), p, heading + radians(a), evolve.rayRange),
+  );
   return [
-    ...evolve.rayAngles.map(
-      (a) => rayDistance(solids(track), p, heading + radians(a), evolve.rayRange) / evolve.rayRange,
-    ),
+    ...hits.map((h) => h.distance / evolve.rayRange),
     Math.min(1, gapAhead(track, s) / evolve.rayRange),
     car.speed() / drive.maxSpeed,
     (v.x * left.x + v.y * left.y + v.z * left.z) / SIDEWAYS_SCALE,
@@ -85,6 +98,9 @@ export function sense(car, cfg) {
     Math.cos(turn),
     car.grounded() / 4,
     car.fuel / boost.fuel,
+    p.y / HEIGHT_SCALE,
+    v.y / CLIMB_SCALE,
+    ...hits.map((h) => h.top / TOP_SCALE),
   ];
 }
 

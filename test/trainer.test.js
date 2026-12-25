@@ -11,7 +11,8 @@ before(() => RAPIER.init());
 // A network that ignores its senses and holds the given output biases.
 function constant({ throttle = 0, steer = 0, jump = 0 }) {
   const genome = new Array(genomeLength(cfg)).fill(0);
-  [genome[180], genome[191], genome[202]] = [throttle, steer, jump];
+  const n = genome.length; // output biases end each block of 11
+  [genome[n - 23], genome[n - 12], genome[n - 1]] = [throttle, steer, jump];
   return genome;
 }
 
@@ -107,4 +108,43 @@ test('each runner shows what it is pressing, and nothing once stopped', () => {
   finish(round);
   assert.equal(runner.input.throttle, 0);
   assert.equal(runner.input.jump, false);
+});
+
+test('each runner knows whether it is speeding up', () => {
+  const round = createRound(RAPIER, cfg, [constant({ throttle: 5 })]);
+  const [runner] = round.runners;
+  for (let i = 0; i < 90; i++) round.step();
+  assert.ok(runner.accel > 1, `${runner.accel}`);
+  finish(round);
+  assert.equal(runner.accel, 0);
+});
+
+// One car put down somewhere, and why it is out after one step.
+function put(position, config = cfg) {
+  const round = createRound(RAPIER, config, [constant({})]);
+  const [runner] = round.runners;
+  round.step();
+  runner.car.body.setTranslation(position, true);
+  round.step();
+  return runner.stopped;
+}
+
+test('touching a wall or a barrier is an instant fail', () => {
+  assert.equal(put({ x: -3.5, y: 0.85, z: 83.9 }), 'hit', 'nose on the half wall');
+  assert.equal(put({ x: 5.7, y: 0.85, z: 10 }), 'hit', 'wheels on a barrier');
+  assert.equal(put({ x: 60, y: 1.7, z: 55 }), 'hit', 'clipping the top of the jump wall');
+});
+
+test('passing close, or well over a wall, is no fail', () => {
+  assert.equal(put({ x: 5.3, y: 0.85, z: 10 }), null);
+  assert.equal(put({ x: -3.5, y: 0.85, z: 83 }), null);
+  assert.equal(put({ x: 60, y: 3, z: 55 }), null);
+});
+
+test('leaving the track is a fail even from above', () => {
+  assert.equal(put({ x: 9, y: 5, z: 60 }), 'off', 'over the grass');
+});
+
+test('a ramp can be driven on', () => {
+  assert.equal(put({ x: 0, y: 2, z: 30 }), null);
 });

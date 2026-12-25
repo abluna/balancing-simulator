@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg from './config.json' with { type: 'json' };
-import { createWorld, createCar, rotate } from './car.js';
+import { createWorld, createCar } from './car.js';
 import { roadEdges } from './track.js';
 import { controlCamera } from './controls.js';
 import { createBest } from './best.js';
 import { createRace, needsRespawn, formatTime } from './race.js';
+import { foul } from './foul.js';
 import { readInput, isShortcut, takesWheel } from './input.js';
 import { sense, think } from './brain.js';
 import { createProgress } from './progress.js';
@@ -108,16 +109,13 @@ async function main() {
   // The watched run starts over when it ends: finished, crashed or stuck.
   function judge() {
     still = Math.abs(car.speed()) < cfg.evolve.stallDistance ? still + cfg.dt : 0;
-    const flipped = rotate(car.body.rotation(), { x: 0, y: 1, z: 0 }).y < 0.2;
-    if (race.finished) {
+    const out = foul(RAPIER, world, car, cfg);
+    if (race.finished && !out) {
       const lap = race.time;
       restart();
       finishBox.textContent = `The evolved driver finished in ${formatTime(lap)}.`;
       finishBox.hidden = false;
-    } else if (
-      needsRespawn(cfg, car.body.translation()) || flipped ||
-      still >= cfg.evolve.stallSeconds || race.time >= cfg.evolve.maxSeconds
-    ) {
+    } else if (out || still >= cfg.evolve.stallSeconds || race.time >= cfg.evolve.maxSeconds) {
       restart();
     }
   }

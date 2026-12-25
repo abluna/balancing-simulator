@@ -26,13 +26,15 @@ export function createWorld(RAPIER, cfg) {
   world.createCollider(
     RAPIER.ColliderDesc.cuboid(halfSize, 1, halfSize).setTranslation(0, -1, 0).setFriction(friction),
   );
-  for (const { center, half, yaw, pitch } of cfg.track ? obstacleBoxes(cfg.track) : []) {
-    world.createCollider(
+  world.walls = new Set(); // handles of what a driver must not touch
+  for (const { kind, center, half, yaw, pitch } of cfg.track ? obstacleBoxes(cfg.track) : []) {
+    const collider = world.createCollider(
       RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z)
         .setTranslation(center.x, center.y, center.z)
         .setRotation(orientation(yaw, pitch))
         .setFriction(friction),
     );
+    if (kind !== 'ramp') world.walls.add(collider.handle);
   }
   return world;
 }
