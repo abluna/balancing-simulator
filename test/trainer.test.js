@@ -1,0 +1,86 @@
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import RAPIER from '@dimforge/rapier3d-compat';
+import cfg from '../game/config.json' with { type: 'json' };
+import { genomeLength } from '../game/brain.js';
+import { seeded, createPopulation, nextGeneration } from '../game/evolve.js';
+import { createRound } from '../game/trainer.js';
+
+before(() => RAPIER.init());
+
+// A network that ignores its senses and holds the given output biases.
+function constant({ throttle = 0, steer = 0, jump = 0 }) {
+  const genome = new Array(genomeLength(cfg)).fill(0);
+  [genome[180], genome[191], genome[202]] = [throttle, steer, jump];
+  return genome;
+}
+
+function finish(round) {
+  while (!round.done) round.step();
+  return round;
+}
+
+const run = (genomes, config = cfg) => finish(createRound(RAPIER, config, genomes));
+
+test('idle cars stall after four seconds', () => {
+  const round = createRound(RAPIER, cfg, [constant({}), constant({})]);
+  for (let i = 0; i < Math.ceil(4 / cfg.dt) + 1; i++) round.step();
+  assert.ok(round.done);
+  for (const r of round.runners) {
+    assert.equal(r.stopped, 'stalled');
+    assert.ok(r.distance < 1);
+  }
+});
+
+test('a car flat out is scored by how far it got, and leads an idle one', () => {
+  const round = run([constant({}), constant({ throttle: 5 })]);
+  const flat = round.runners[1];
+  assert.ok(flat.distance > 20, `${flat.distance}`);
+  assert.notEqual(flat.stopped, 'finished');
+  assert.equal(flat.score, flat.distance);
+  assert.equal(round.leader, 1);
+});
+
+test('a reversing car is not credited with a lap', () => {
+  const [car] = run([constant({ throttle: -5 })]).runners;
+  assert.ok(car.distance < 5, `${car.distance}`);
+});
+
+test('off the road earns nothing', () => {
+  const round = createRound(RAPIER, cfg, [constant({ throttle: 5 })]);
+  for (let i = 0; i < 60; i++) round.step();
+  const [runner] = round.runners;
+  const before = runner.distance;
+  runner.car.body.setTranslation({ x: 14, y: 3, z: 40 }, true);
+  round.step();
+  assert.equal(runner.distance, before);
+});
+
+test('a stopped car stays where it is', () => {
+  const round = createRound(RAPIER, cfg, [constant({}), constant({ throttle: 5 })]);
+  const idle = round.runners[0];
+  while (!idle.stopped) round.step();
+  const at = { ...idle.car.body.translation() };
+  for (let i = 0; i < 60; i++) round.step();
+  assert.deepEqual({ ...idle.car.body.translation() }, at);
+});
+
+test('a driver repeats its run whoever else is on the track', () => {
+  const [mine, ...others] = createPopulation(seeded(7), 10, genomeLength(cfg));
+  const alone = run([mine]).runners[0].score;
+  const crowded = run([mine, ...others]).runners[0].score;
+  assert.ok(Math.abs(alone - crowded) < 1e-6, `${alone} against ${crowded}`);
+});
+
+test('a few rounds of breeding beat the first', () => {
+  const short = { ...cfg, evolve: { ...cfg.evolve, maxSeconds: 20 } };
+  const rng = seeded(1);
+  let genomes = createPopulation(rng, 12, genomeLength(cfg));
+  const best = [];
+  for (let n = 0; n < 6; n++) {
+    const scores = run(genomes, short).runners.map((r) => r.score);
+    best.push(Math.max(...scores));
+    genomes = nextGeneration(rng, genomes, scores, cfg.evolve);
+  }
+  assert.ok(best[5] > best[0], `${best}`);
+});
