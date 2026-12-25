@@ -124,7 +124,7 @@ export function sense(car, cfg) {
 }
 
 /** Run the network: one hidden layer, each neuron's bias after its weights. */
-export function think(genome, inputs, cfg) {
+export function layers(genome, inputs, cfg) {
   let k = 0;
   const layer = (values, size) =>
     Array.from({ length: size }, () => {
@@ -132,7 +132,14 @@ export function think(genome, inputs, cfg) {
       for (const v of values) sum += v * genome[k++];
       return Math.tanh(sum + genome[k++]);
     });
-  const [throttle, steer, rear, ...lift] = layer(layer(inputs, cfg.evolve.hidden), OUTPUTS);
+  const hidden = layer(inputs, cfg.evolve.hidden);
+  return { inputs, hidden, outputs: layer(hidden, OUTPUTS) };
+}
+
+export function think(genome, inputs, cfg, capture) {
+  const pass = layers(genome, inputs, cfg);
+  capture?.(pass);
+  const [throttle, steer, rear, ...lift] = pass.outputs;
   const burn = (u) => Math.min(1, Math.max(0, u * cfg.evolve.boosterGain));
   return {
     ...NO_INPUT,

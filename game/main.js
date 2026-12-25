@@ -11,6 +11,8 @@ import { readInput, isShortcut, takesWheel } from './input.js';
 import { sense, think } from './brain.js';
 import { createProgress } from './progress.js';
 
+import { buildCockpit } from './cockpit.js';
+import { createInsight } from './insight.js';
 import { buildCircuit } from './circuit.js';
 import { buildCarModel, showFlame } from './model.js';
 
@@ -42,12 +44,27 @@ async function main() {
   const { gates, sun } = buildCircuit(scene);
   const outline = roadEdges(cfg.track).flat().map(({ x, z }) => ({ x, y: 0, z }));
   const { group, wheels, wheelFlames, rearFlame } = buildCarModel();
-  scene.add(group);
+  const cabin = buildCockpit();
+  cabin.root.visible = false;
+  scene.add(group, cabin.root);
+  const insight = createInsight();
+  let pass;
+  const capture = (layers) => { pass = layers; };
+  const view = document.getElementById('view');
+  view.onclick = () => {
+    const inside = !cabin.root.visible;
+    cabin.root.visible = inside;
+    group.visible = !inside;
+    document.body.classList.toggle('driving', inside);
+    view.textContent = inside ? 'Track view (C)' : 'Driver’s view (C)';
+    view.blur();
+  };
 
   const keys = new Set();
   addEventListener('keydown', (e) => {
     // A shortcut can swallow the keyup of a held key, so let go of everything.
     if (isShortcut(e)) return keys.clear();
+    if (e.code === 'KeyC' && !e.repeat) view.click();
     if (!DRIVE_KEYS.has(e.code)) return;
     e.preventDefault();
     if (watching && takesWheel(e.code)) watch(false);
@@ -64,6 +81,8 @@ async function main() {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
+    cabin.camera.aspect = camera.aspect;
+    cabin.camera.updateProjectionMatrix();
     aim();
   }
   addEventListener('resize', resize);
@@ -86,6 +105,8 @@ async function main() {
     finishBox.hidden = true;
     still = 0;
     ticks = 0;
+    pass = null;
+    decision = NO_INPUT;
     // The driver only repeats its trained run in a world as new as the one it trained in.
     if (watching) {
       world.free();
@@ -125,7 +146,7 @@ async function main() {
 
   // As in training, the driver holds each decision for a few steps.
   function decide() {
-    if (ticks++ % cfg.evolve.decideEvery === 0) decision = think(driver.genome, sense(car, cfg), cfg);
+    if (ticks++ % cfg.evolve.decideEvery === 0) decision = think(driver.genome, sense(car, cfg), cfg, capture);
     return decision;
   }
 
@@ -170,7 +191,11 @@ async function main() {
     }
     sync();
     showRace();
-    renderer.render(scene, camera);
+    if (cabin.root.visible) {
+      cabin.sync(group, car);
+      if (!watching || pass) insight(now, car, watching ? decision : input, pass, driver?.genome);
+    }
+    renderer.render(scene, cabin.root.visible ? cabin.camera : camera);
     speedText.textContent = Math.round(Math.abs(car.speed()) * 3.6);
     fuelBar.style.width = `${(100 * car.fuel) / cfg.boost.fuel}%`;
     requestAnimationFrame(frame);

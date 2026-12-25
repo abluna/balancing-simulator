@@ -7,7 +7,14 @@
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #10151f; }
     body { font: 14px/1.5 system-ui, sans-serif; color: #fff; }
-    canvas { display: block; }
+    canvas:not([hidden]) { display: block; }
+    .driving > canvas { pointer-events: none; }
+    .driving #help, .driving #gauges, body:not(.driving) #insight { display: none; }
+    #insight { right: 10px; top: 10px; padding: 0; background: #091421ef; overflow: auto; max-height: calc(100vh - 20px); }
+    #insight button { margin: 0; width: 100%; padding: 6px 12px; text-align: left; }
+    #insight canvas { width: 260px; object-fit: cover; object-position: top; }
+    .driving #hud { min-width: 0; }
+    #view { display: block; }
     .panel { position: fixed; padding: 10px 14px; border-radius: 8px; background: rgba(10, 14, 22, .65); }
     #hud { top: 12px; left: 12px; min-width: 180px; }
     #help { bottom: 12px; left: 12px; }
@@ -34,9 +41,12 @@
     <div id="time">0:00.00</div>
     <div>Checkpoint <span id="checkpoint"></span></div>
     <div>Best <span id="best">-</span></div>
+    <div id="gauges">
     <div><span id="speed">0</span> km/h</div>
     <div>Fuel</div>
     <div id="fuel"><div></div></div>
+    </div>
+    <button id="view">Driver’s view (C)</button>
     <button id="watch">Watch evolved driver</button>
     <div><a href="train.html">Train drivers</a></div>
   </div>
@@ -47,6 +57,10 @@
     <b>Drag</b> turn camera &nbsp; <b>Right-drag</b> move &nbsp; <b>Scroll</b> zoom<br>
     <b>Double-click</b> reset view
   </div>
+  <aside class="panel" id="insight">
+    <button id="collapse" aria-expanded="true" aria-controls="readings">− What the car sees</button>
+    <canvas id="readings" width="520" height="1296" aria-label="Sensors, network and controls"></canvas>
+  </aside>
   <div class="panel" id="finish" hidden></div>
   <div class="panel" id="error" hidden></div>
   <script type="module" src="main.js"></script>

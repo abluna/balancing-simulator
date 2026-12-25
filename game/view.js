@@ -78,3 +78,8 @@ export function fitCamera(points, { elevation, fov, margin, yaw = 0, zoom = 1, p
   };
   return { position, target, home, distance, right, ahead: flat, tanUp, sin };
 }
+
+// Local to the car. Turn the camera's -z towards +z before looking down.
+export function driverEye({ cockpit }) {
+  return { position: cockpit.eye, yaw: Math.PI, pitch: -cockpit.down };
+}

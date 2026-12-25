@@ -97,6 +97,11 @@
     "dragSpeed": 0.3, "minElevation": 15, "maxElevation": 89,
     "zoomSpeed": 0.0015, "minZoom": 0.8, "maxZoom": 12
   },
+  "cockpit": {
+    "eye": { "x": 0.26, "y": 0.66, "z": -0.2 },
+    "fov": 74, "near": 0.12, "down": 0.06, "steeringRatio": 4
+  },
+  "insight": { "hz": 15, "inputLines": 24, "outputLines": 14 },
   "evolve": {
     "population": 40, "hidden": 10, "seed": 3000, "sigma": 0.5,
     "decideEvery": 4, "boosterGain": 3, "boosterTrim": 0.3, "rearReserve": 0.5, "rearAfterLaps": 5,
