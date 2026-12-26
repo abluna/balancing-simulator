@@ -87,6 +87,13 @@
     "forestSize": 430, "clearance": 17,
     "gateHeight": 6,
     "paint": "#ff3914",
+    "exterior": {
+      "paint": "#11151c", "glass": "#172d40", "cladding": "#30353b",
+      "alloy": "#888f97", "spring": "#dc882c",
+      "roughness": 0.24, "metalness": 0.42, "trimRoughness": 0.78,
+      "height": 1.76, "hoodY": 0.36, "archGap": 0.024,
+      "treadCount": 20, "nozzleSegments": 12
+    },
     "rearJetLength": 3.6,
     "liftJetLength": 1.6,
     "sideJetLength": 1.4,
