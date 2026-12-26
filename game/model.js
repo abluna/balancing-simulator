@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from '../node_modules/three/examples/jsm/utils/BufferGeometryUtils.js';
-import cfg from './config.json' with { type: 'json' };
+import cfg from './config.js';
 import { WHEELS } from './car.js';
 
 const { chassis: { half }, wheels: w, render: art } = cfg;

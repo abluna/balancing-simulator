@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import cfg from '../game/config.json' with { type: 'json' };
 import { genomeLength, inputCount, sideWeights } from '../game/brain.js';
 import { createProgress } from '../game/progress.js';
+import { createDrivers } from '../game/evolve.js';
+import { createBest } from '../game/best.js';
+import { trackConfig, trackInfo } from '../game/tracks.js';
 
 function memory() {
   const items = new Map();
@@ -45,6 +48,50 @@ test('start over forgets it', () => {
   trained(store.get);
   createProgress(store.get, cfg).clear();
   assertFresh(createProgress(store.get, cfg).load());
+});
+
+test('long track training, reset and lap times leave the original saves alone', () => {
+  const store = memory();
+  const original = trained(store.get);
+  const { bestKey } = trackInfo('long');
+  const progress = createProgress(store.get, trackConfig(cfg, 'long'));
+  assertFresh(progress.load());
+  progress.save({ ...original, round: 20 });
+  assert.equal(JSON.parse(store.items.get('booster-car-drivers-long-1')).round, 20);
+  assert.equal(progress.load().round, 20);
+  assert.equal(JSON.parse(store.items.get('booster-car-drivers-2')).round, 12);
+  progress.clear();
+  assertFresh(progress.load());
+  assert.deepEqual(createProgress(store.get, cfg).load().best, original.best);
+
+  createBest(store.get, trackInfo().bestKey).offer(70);
+  const best = createBest(store.get, bestKey);
+  assert.equal(best.time, null);
+  assert.ok(best.offer(100));
+  assert.equal(createBest(store.get, bestKey).time, 100);
+  assert.equal(store.items.get('booster-car-best-eight-1'), '70');
+});
+
+test('a long driver seeds watching and the next round until a valid save takes over', () => {
+  const store = memory();
+  const long = trackConfig(cfg, 'long');
+  const { driverKey } = trackInfo('long');
+  const { round, search, best } = trained(memory().get, long);
+  search.mean[0] = 1;
+  const seed = { round, search, best };
+  const progress = createProgress(store.get, long, seed);
+  assertFresh(createProgress(store.get, cfg, seed).load());
+  const expected = { ...seed, history: [], genomes: createDrivers(search, round, long) };
+  assert.deepEqual(progress.load(), expected);
+  store.items.set(driverKey, 'not json');
+  assert.deepEqual(progress.load(), expected);
+  const next = { ...seed, round: round + 1, best: { ...best, score: 500 }, history: [{ round, score: 500 }] };
+  progress.save(next);
+  assert.deepEqual(progress.load(), { ...next, genomes: createDrivers(search, next.round, long) });
+  progress.clear();
+  assert.deepEqual(progress.load(), expected);
+  assert.deepEqual(createProgress(() => { throw new Error('blocked'); }, long, seed).load(), expected);
+  assertFresh(createProgress(store.get, long, { ...seed, search: {} }).load());
 });
 
 test('corrupt or half-written progress starts fresh', () => {

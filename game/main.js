@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import cfg from './config.json' with { type: 'json' };
+import cfg, { bestKey, setupTrack } from './config.js';
 import { createWorld, createCar, NO_INPUT } from './car.js';
 import { outline } from './track.js';
 import { controlCamera } from './controls.js';
@@ -10,7 +10,6 @@ import { foul } from './foul.js';
 import { createRun } from './run.js';
 import { readInput, isShortcut, takesWheel } from './input.js';
 import { sense, think } from './brain.js';
-import { createProgress } from './progress.js';
 
 import { buildCockpit } from './cockpit.js';
 import { createInsight } from './insight.js';
@@ -23,6 +22,7 @@ const DRIVE_KEYS = new Set([
 ]);
 
 async function main() {
+  const progress = await setupTrack();
   await RAPIER.init();
   // A ghost car drives the same as any other when it is alone, and matches training.
   let world = createWorld(RAPIER, cfg);
@@ -33,7 +33,7 @@ async function main() {
   let decision = NO_INPUT; // what the driver is holding
   let run; // the watched run's progress
   const race = createRace(cfg.track, cfg.start);
-  const best = createBest(() => localStorage, 'booster-car-best-eight-1');
+  const best = createBest(() => localStorage, bestKey);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, cfg.render.pixelRatioLimit));
@@ -64,6 +64,7 @@ async function main() {
   addEventListener('keydown', (e) => {
     // A shortcut can swallow the keyup of a held key, so let go of everything.
     if (isShortcut(e)) return keys.clear();
+    if ((e.code === 'Enter' || e.code === 'Space') && e.target.matches?.('button, a')) return;
     if (e.code === 'KeyC' && !e.repeat) view.click();
     if (!DRIVE_KEYS.has(e.code)) return;
     e.preventDefault();
@@ -120,7 +121,7 @@ async function main() {
   // Training in another tab may have saved a better driver since.
   function loadDriver() {
     if (watching) return;
-    driver = createProgress(() => localStorage, cfg).load().best;
+    driver = progress.load().best;
     watchButton.disabled = !driver;
     watchButton.title = driver ? '' : 'Train a driver first';
   }

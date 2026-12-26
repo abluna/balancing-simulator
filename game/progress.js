@@ -2,10 +2,9 @@
 // lap, training must carry on if storage is blocked, full or holds nonsense.
 import { genomeLength, inputCount, sideWeights } from './brain.js';
 import { freshSearch, createDrivers } from './evolve.js';
+import { trackInfo } from './tracks.js';
 
-const KEY = 'booster-car-drivers-2';
-
-export function createProgress(getStorage, cfg) {
+export function createProgress(getStorage, cfg, initial = null) {
   const { evolve } = cfg;
   const length = genomeLength(cfg);
   const shapeOf = (n) => JSON.stringify([inputCount(cfg), n, evolve.rayAngles]);
@@ -24,14 +23,21 @@ export function createProgress(getStorage, cfg) {
   }
   // Everything that decides how a driver drives and scores: all but the drawing,
   // and the settings that only steer the search or the page.
-  const { render, camera, cockpit, insight, evolve: _, ...world } = cfg;
+  const { trackName, render, camera, cockpit, insight, evolve: _, ...world } = cfg;
+  const key = trackInfo(trackName).driverKey;
   const { population, seed, sigma, boosterTrim, rearAfterLaps, speeds, faintOpacity, maxChunk, marker, ...rules } = evolve;
   const track = JSON.stringify([world, rules]);
   const fits = (genome) => Array.isArray(genome) && genome.length === length && genome.every(Number.isFinite);
-  const works = (s) => ['mean', 'variance', 'drift', 'trail'].every((k) => fits(s[k])) && s.sigma > 0;
+  const works = (s) => ['mean', 'variance', 'drift', 'trail'].every((k) => fits(s?.[k])) &&
+    Number.isFinite(s.sigma) && s.sigma > 0 && s.variance.every(v => v >= 0) &&
+    (s.held === null || Array.isArray(s.held));
+  const valid = (state) => Number.isInteger(state?.round) && state.round > 0 && works(state.search);
+  const hasBest = (best) => fits(best?.genome) && Number.isFinite(best.score) &&
+    Number.isFinite(best.distance) && (best.lapTime === null || Number.isFinite(best.lapTime));
+  const seeded = trackName === 'long' && valid(initial) && hasBest(initial.best);
   // The drivers follow from the search and the round, so they are not stored.
   const withDrivers = (state) => ({ ...state, genomes: createDrivers(state.search, state.round, cfg) });
-  const fresh = () => withDrivers({
+  const fresh = () => withDrivers(seeded ? { ...initial, history: [] } : {
     round: 1, // the round about to be driven
     search: freshSearch(cfg), // what training has learnt so far
     best: null, // { genome, score, distance, lapTime }
@@ -41,11 +47,12 @@ export function createProgress(getStorage, cfg) {
   return {
     load() {
       try {
-        const saved = grow(JSON.parse(getStorage().getItem(KEY)));
+        const saved = grow(JSON.parse(getStorage().getItem(key)));
         const { round, search, best } = saved;
-        if (saved.shape !== shape || !Number.isInteger(round) || !works(search)) return fresh();
+        if (saved.shape !== shape || !valid(saved)) return fresh();
         // A score from another track or car, or scored another way, says nothing here.
         const sameTrack = saved.track === track;
+        if (seeded && (!sameTrack || !hasBest(best))) return fresh();
         const keep = sameTrack && best && fits(best.genome);
         const rounds = sameTrack && Array.isArray(saved.history) ? saved.history : [];
         const history = rounds.filter((h) => Number.isFinite(h?.round) && Number.isFinite(h?.score));
@@ -56,14 +63,14 @@ export function createProgress(getStorage, cfg) {
     },
     save({ round, search, best, history }) {
       try {
-        getStorage().setItem(KEY, JSON.stringify({ shape, track, round, search, best, history }));
+        getStorage().setItem(key, JSON.stringify({ shape, track, round, search, best, history }));
       } catch {
         // Kept for this visit only.
       }
     },
     clear() {
       try {
-        getStorage().removeItem(KEY);
+        getStorage().removeItem(key);
       } catch {
         // Nothing was kept.
       }

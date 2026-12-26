@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from '../node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from '../node_modules/three/examples/jsm/utils/BufferGeometryUtils.js';
-import cfg from './config.json' with { type: 'json' };
+import cfg from './config.js';
 import { lapLength, pointAt, roadDistance } from './track.js';
 import { driverEye } from './view.js';
 

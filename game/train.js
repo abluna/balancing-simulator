@@ -1,13 +1,12 @@
 // The training page: every car of the round on screen, the leader solid.
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import cfg from './config.json' with { type: 'json' };
+import cfg, { setupTrack } from './config.js';
 import { outline } from './track.js';
 import { controlCamera } from './controls.js';
 import { formatTime } from './race.js';
 import { draw, advance, createDrivers } from './evolve.js';
 import { createRound } from './trainer.js';
-import { createProgress } from './progress.js';
 import { plot, nearest } from './chart.js';
 import { motion } from './readout.js';
 import { buildCircuit } from './circuit.js';
@@ -16,9 +15,9 @@ import { buildCarModel, setFaint, showFlame } from './model.js';
 const FRAME_BUDGET = 30; // ms of simulating per drawn frame, at most, at a set speed
 
 async function main() {
+  const progress = await setupTrack();
   await RAPIER.init();
   const { evolve } = cfg;
-  const progress = createProgress(() => localStorage, cfg);
   let state = progress.load();
   let round = createRound(RAPIER, cfg, state.genomes);
 
@@ -81,7 +80,7 @@ async function main() {
     pump();
   });
   document.getElementById('reset').addEventListener('click', () => {
-    if (!confirm('Throw away all training and start again at round 1?')) return;
+    if (!confirm('Clear saved training for this track and start again?')) return;
     progress.clear();
     state = progress.load();
     drawChart();

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from '../node_modules/three/examples/jsm/utils/BufferGeometryUtils.js';
-import cfg from './config.json' with { type: 'json' };
+import cfg from './config.js';
 import { obstacleBoxes, roadEdges, radians, checkpoints, gaps, clearance } from './track.js';
 
 const { track, render: art } = cfg;
