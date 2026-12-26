@@ -206,3 +206,11 @@ test('the tank does not refill while the rear booster fires', () => {
   run(world, car, { rear: true }, 0.25);
   assert.ok(car.fuel < 10, `fuel ${car.fuel}`);
 });
+
+test('a car with endless fuel boosts for as long as it likes', () => {
+  const { world, car } = setup();
+  car.endless = true;
+  run(world, car, { rear: true }, 8);
+  assert.equal(car.fuel, cfg.boost.fuel);
+  assert.equal(car.rearBoost, 1);
+});

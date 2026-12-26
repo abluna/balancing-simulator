@@ -27,6 +27,7 @@ async function main() {
   // A ghost car drives the same as any other when it is alone, and matches training.
   let world = createWorld(RAPIER, cfg);
   let car = createCar(RAPIER, world, cfg, { ghost: true });
+  car.endless = true; // for the player; the driver keeps the fuel it trained with
   let driver = null;
   let watching = false;
   let ticks = 0; // steps since the watched run began
@@ -114,6 +115,7 @@ async function main() {
       world = createWorld(RAPIER, cfg);
       car = createCar(RAPIER, world, cfg, { ghost: true });
     }
+    car.endless = !watching;
     respawn();
   }
 
