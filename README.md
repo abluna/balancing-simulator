@@ -50,7 +50,8 @@ Then open http://localhost:8000/game/.
 | Scroll | Zoom |
 | Double-click | Put the camera back |
 
-When you drive, fuel is unlimited. The evolved driver, and training, have a limited tank:
+**Watch unlimited-fuel driver** shows a driver trained with unlimited fuel
+(`game/endless-drivers.json`). When you drive, fuel is unlimited. The evolved driver, and training, have a limited tank:
 it refills while at least two wheels are on the ground and neither the jump nor the rear booster is
 firing; the side boosters can stay on. Tuning numbers
 and the track layout are in `game/config.json`.

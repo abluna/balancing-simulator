@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg, { bestKey, setupTrack } from './config.js';
+import endlessDrivers from './endless-drivers.json' with { type: 'json' };
 import { createWorld, createCar, NO_INPUT } from './car.js';
 import { outline } from './track.js';
 import { controlCamera } from './controls.js';
@@ -30,6 +31,7 @@ async function main() {
   car.endless = true; // for the player; the driver keeps the fuel it trained with
   let driver = null;
   let watching = false;
+  let unlimited = false; // watching the driver trained with unlimited fuel
   let ticks = 0; // steps since the watched run began
   let decision = NO_INPUT; // what the driver is holding
   let run; // the watched run's progress
@@ -115,7 +117,7 @@ async function main() {
       world = createWorld(RAPIER, cfg);
       car = createCar(RAPIER, world, cfg, { ghost: true });
     }
-    car.endless = !watching;
+    car.endless = !watching || unlimited;
     respawn();
   }
 
@@ -130,15 +132,28 @@ async function main() {
   loadDriver();
   addEventListener('focus', loadDriver);
   addEventListener('pageshow', loadDriver);
+  const endlessButton = document.getElementById('watch-endless');
   watchButton.addEventListener('click', () => {
     watchButton.blur(); // or Space would press it again
+    const stop = watching && !unlimited;
+    watch(false);
     loadDriver();
-    if (driver) watch(!watching);
+    if (!stop && driver) watch(true);
+  });
+  endlessButton.addEventListener('click', () => {
+    endlessButton.blur();
+    const stop = watching && unlimited;
+    watch(false);
+    if (stop) return;
+    driver = endlessDrivers[cfg.trackName ?? 'original'];
+    watch(true, true);
   });
 
-  function watch(on) {
+  function watch(on, endless = false) {
     watching = on;
-    watchButton.textContent = on ? 'Stop watching' : 'Watch evolved driver';
+    unlimited = on && endless;
+    watchButton.textContent = on && !endless ? 'Stop watching' : 'Watch evolved driver';
+    endlessButton.textContent = unlimited ? 'Stop watching' : 'Watch unlimited-fuel driver';
     restart();
   }
 
