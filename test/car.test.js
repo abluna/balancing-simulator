@@ -191,3 +191,18 @@ test('the rear booster can run at part throttle', () => {
   assert.ok(Math.abs(cfg.boost.fuel - after(0.5).fuel - (cfg.boost.fuel - after(1).fuel) / 2) < 1e-9);
   assert.deepEqual(after(true), after(1), 'a key press is full throttle');
 });
+
+test('the tank refills on the ground while only side boosters fire', () => {
+  const { world, car } = setup();
+  car.fuel = 0;
+  run(world, car, { slide: 1 }, 1);
+  assert.deepEqual(car.sideBoost, [0, 1, 0, 1], 'and they keep firing');
+  assert.ok(car.fuel > 10, `fuel ${car.fuel}`);
+});
+
+test('the tank does not refill while the rear booster fires', () => {
+  const { world, car } = setup();
+  car.fuel = 10;
+  run(world, car, { rear: true }, 0.25);
+  assert.ok(car.fuel < 10, `fuel ${car.fuel}`);
+});

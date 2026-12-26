@@ -50,7 +50,8 @@ Then open http://localhost:8000/game/.
 | Scroll | Zoom |
 | Double-click | Put the camera back |
 
-Fuel refills while at least two wheels are on the ground and no booster is firing. Tuning numbers
+Fuel refills while at least two wheels are on the ground and neither the jump nor the rear booster is
+firing; the side boosters can stay on. Tuning numbers
 and the track layout are in `game/config.json`.
 
 ### Training a driver

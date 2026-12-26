@@ -191,8 +191,12 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
     const total = (throttles) => throttles.reduce((a, b) => a + b, 0);
     const burn = (total(wheels) * boost.wheelBurn + total(sides) * boost.sideBurn + rear * boost.rearBurn) * cfg.dt;
 
+    // On the ground the tank refills unless a lift or rear booster is firing. The
+    // side boosters draw on it all the same.
+    if (total(wheels) + rear === 0 && car.grounded() >= 2) {
+      car.fuel = Math.min(boost.fuel, car.fuel + boost.refill * cfg.dt);
+    }
     if (burn === 0) {
-      if (car.grounded() >= 2) car.fuel = Math.min(boost.fuel, car.fuel + boost.refill * cfg.dt);
       car.wheelBoost = wheels;
       car.sideBoost = sides;
       car.rearBoost = 0;
