@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { mergeGeometries } from '../node_modules/three/examples/jsm/utils/BufferGeometryUtils.js';
 import cfg from './config.json' with { type: 'json' };
 import { obstacleBoxes, roadEdges, radians, checkpoints, gaps, clearance } from './track.js';
 
@@ -19,43 +20,80 @@ function texture(width, height, draw) {
   return map;
 }
 
+// Periodic on both axes, including across the sky's longitude seam.
+function noise(n) {
+  const samples = Float32Array.from({ length: n * n }, random);
+  return (u, v) => {
+    const x = u * n, y = v * n;
+    const i = Math.floor(x), j = Math.floor(y);
+    const a = (j % n) * n, b = ((j + 1) % n) * n;
+    const left = i % n, right = (i + 1) % n;
+    return T.MathUtils.lerp(
+      T.MathUtils.lerp(samples[a + left], samples[a + right], x - i),
+      T.MathUtils.lerp(samples[b + left], samples[b + right], x - i), y - j);
+  };
+}
+
+// Bake the clouds and sun into the reflection map once, in world directions.
+function skyMap() {
+  const { zenith, horizon, cloudCover, sunRadius } = art.sky;
+  const sun = new T.Vector3(...art.sun).normalize();
+  const layers = [96, 48, 24, 12].map(noise);
+  const sky = texture(1024, 512, (ctx, w, h) => {
+    const gradient = ctx.createLinearGradient(0, 0, 0, h);
+    gradient.addColorStop(0, zenith);
+    gradient.addColorStop(.32, '#609fd7');
+    gradient.addColorStop(.475, art.haze.color);
+    gradient.addColorStop(.5, horizon);
+    gradient.addColorStop(.54, '#747f59');
+    gradient.addColorStop(1, '#303935');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, w, h);
+
+    const pixels = ctx.getImageData(0, 0, w, h / 2);
+    const direction = new T.Vector3();
+    for (let y = 0; y < h / 2; y++) {
+      const v = (y + .5) / h, polar = Math.PI * v;
+      const band = T.MathUtils.smoothstep(v, .12, .34) * (1 - T.MathUtils.smoothstep(v, .43, .5));
+      for (let x = 0; x < w; x++) {
+        const u = (x + .5) / w, angle = (u - .5) * 2 * Math.PI;
+        direction.set(Math.sin(polar) * Math.cos(angle), Math.cos(polar), Math.sin(polar) * Math.sin(angle));
+        const d = direction.distanceTo(sun);
+        const glow = .48 * Math.exp(-6 * d) + .52 * Math.exp(-32 * d);
+        const disc = 1 - T.MathUtils.smoothstep(d, sunRadius, sunRadius + Math.PI / h);
+        let cloud = 0;
+        for (const layer of layers) cloud = (cloud + layer(u, v * 2)) / 2;
+        const mist = band * T.MathUtils.smoothstep(cloud + cloudCover, .96, 1.22);
+        const p = 4 * (y * w + x);
+        for (let c = 0; c < 3; c++) {
+          const base = T.MathUtils.lerp(pixels.data[p + c], 250, mist);
+          pixels.data[p + c] = T.MathUtils.lerp(base, 255 - c * 23, glow) + 100 * disc;
+        }
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+  });
+  sky.mapping = T.EquirectangularReflectionMapping;
+  return sky;
+}
+
 // Blend periodic noise at several scales so distant surfaces retain variation.
 function surface(grass) {
   return texture(1024, 1024, (ctx, w, h) => {
-    ctx.fillStyle = grass ? '#78934b' : '#535458';
+    ctx.fillStyle = grass ? '#779351' : '#51545a';
     ctx.fillRect(0, 0, w, h);
     if (grass) {
       ctx.fillStyle = '#304f2430';
       for (let x = 0; x < w; x += w / 8) ctx.fillRect(x, 0, w / 16, h);
-    } else {
-      for (const x of [135, 330, 690, 885]) {
-        const fade = ctx.createLinearGradient(x - 64, 0, x + 64, 0);
-        fade.addColorStop(0, '#10101800');
-        fade.addColorStop(.5, '#10101855');
-        fade.addColorStop(1, '#10101800');
-        ctx.fillStyle = fade;
-        ctx.fillRect(x - 64, 0, 128, h);
-      }
-      for (const x of [36, w - 92]) {
-        for (let y = 0; y < h; y += h / 12) {
-          ctx.fillStyle = Math.round(y * 12 / h) % 2 ? '#eeeadd' : '#ce3932';
-          ctx.fillRect(x, y, 56, h / 12 + 1);
-        }
-        ctx.fillStyle = '#fff9df';
-        ctx.fillRect(x === 36 ? 104 : w - 117, 0, 13, h);
-      }
     }
     const pixels = ctx.getImageData(0, 0, w, h);
-    for (let n = 4; n <= w; n *= 4) {
-      const noise = Float32Array.from({ length: n * n }, () => random() - .5);
-      const at = (x, y) => noise[(y % n) * n + x % n];
-      const strength = n === w ? 68 : grass ? 29 : 13;
+    const strengths = grass ? art.grassNoise : art.asphaltNoise;
+    for (let n = 4, level = 0; n <= w; n *= 4, level++) {
+      const sample = noise(n);
+      const strength = strengths[level];
       for (let y = 0; y < h; y++) {
-        const v = y * n / h, j = Math.floor(v);
         for (let x = 0; x < w; x++) {
-          const u = x * n / w, i = Math.floor(u);
-          const row = k => T.MathUtils.lerp(at(i, k), at(i + 1, k), u - i);
-          const delta = strength * T.MathUtils.lerp(row(j), row(j + 1), v - j);
+          const delta = strength * (sample(x / w, y / h) - .5);
           const p = 4 * (y * w + x);
           for (let c = 0; c < 3; c++) pixels.data[p + c] += delta;
         }
@@ -65,17 +103,59 @@ function surface(grass) {
   });
 }
 
+function roadPaint(asphalt) {
+  return texture(asphalt.width, asphalt.height, (ctx, w, h) => {
+    ctx.drawImage(asphalt, 0, 0);
+    for (const x of [135, 330, 690, 885]) {
+      const fade = ctx.createLinearGradient(x - 64, 0, x + 64, 0);
+      fade.addColorStop(0, '#10101800');
+      fade.addColorStop(.5, '#10101855');
+      fade.addColorStop(1, '#10101800');
+      ctx.fillStyle = fade;
+      ctx.fillRect(x - 64, 0, 128, h);
+    }
+    // Mirror the same paint profile at both edges. Chips expose the aggregate.
+    for (const side of [1, -1]) {
+      ctx.setTransform(side, 0, 0, 1, side === 1 ? 0 : w, 0);
+      for (let i = 0; i < 12; i++) {
+        const y = i * h / 12;
+        ctx.globalAlpha = 1 - art.curbWear * (.35 + random() * .55);
+        ctx.fillStyle = i % 2 ? '#fff9eb' : '#e6362b';
+        ctx.fillRect(36, y, 56, h / 12 + 1);
+        ctx.fillStyle = '#332d29';
+        ctx.fillRect(36, y, 56, 1.5);
+      }
+      ctx.globalAlpha = .9;
+      ctx.fillStyle = '#fff9df';
+      ctx.fillRect(104, 0, 13, h);
+      for (let i = 0; i < art.curbWear * h * 6; i++) {
+        const x = 36 + random() * 56, y = random() * h;
+        const dx = 1 + random() * 4, dy = 1 + random() ** 4 * 15;
+        ctx.globalAlpha = .25 + .65 * random();
+        ctx.drawImage(asphalt, x, y, dx, dy, x, y, dx, dy);
+      }
+      // Occlusion at the foot of the safety barrier, even on its sunny side.
+      const shade = ctx.createLinearGradient(16, 0, 68, 0);
+      shade.addColorStop(0, `rgba(11,16,25,${art.contactOpacity})`);
+      shade.addColorStop(1, 'rgba(11,16,25,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, 68, h);
+    }
+  });
+}
+
 // Two open strips share one unpainted square, including on the verge layer.
-function ribbon(scene, span, y, material, period) {
-  const patch = new T.Mesh(new T.PlaneGeometry(span, span), matte(span === width ? 0x535458 : 0xd4bd99));
+function ribbon(scene, span, y, material, patchMaterial) {
+  const patch = new T.Mesh(new T.PlaneGeometry(span, span), patchMaterial);
   patch.rotation.x = -Math.PI / 2;
   patch.position.set(0, y, crossingZ);
   patch.receiveShadow = true;
   scene.add(patch);
-  for (const [a, b] of roadEdges(track, span)) strip(scene, a, b, y, material, period);
+  for (const [a, b] of roadEdges(track, span)) strip(scene, a, b, y, material);
 }
 
-function strip(scene, a, b, y, material, period) {
+function strip(scene, a, b, y, material) {
   const points = [], uv = [], indices = [];
   let distance = 0;
   for (let i = 0; i < a.length; i++) {
@@ -87,7 +167,7 @@ function strip(scene, a, b, y, material, period) {
     const k = 2 * i;
     if (i) indices.push(k-2, k-1, k, k, k-1, k+1);
   }
-  material.map.repeat.y = Math.round(distance / period) / distance;
+  material.map.repeat.y = Math.round(distance / art.asphaltTile) / distance;
   const geo = new T.BufferGeometry();
   geo.setAttribute('position', new T.Float32BufferAttribute(points, 3));
   geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
@@ -110,19 +190,35 @@ function batch(scene, geometry, material) {
       obj.updateMatrix();
       parts.push([obj.matrix.clone(), new T.Color(color)]);
     },
-    flush() {
+    flush(shadows = true) {
+      if (!parts.length) return;
       const mesh = new T.InstancedMesh(geometry, material, parts.length);
       parts.forEach(([matrix, color], i) => {
         mesh.setMatrixAt(i, matrix);
         mesh.setColorAt(i, color);
       });
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = mesh.receiveShadow = shadows;
       scene.add(mesh);
     },
   };
 }
 
-function landscape(scene, box) {
+// One unlit, non-casting batch for soft shadows at static points of contact.
+function contacts(scene) {
+  const map = texture(64, 64, (ctx, w, h) => {
+    const fade = ctx.createRadialGradient(w/2, h/2, 0, w/2, h/2, w/2);
+    fade.addColorStop(0, '#0c1220');
+    fade.addColorStop(.45, '#0c1220a0');
+    fade.addColorStop(1, '#0c122000');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, w, h);
+  });
+  return batch(scene, new T.PlaneGeometry().rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ map, transparent: true, opacity: art.contactOpacity, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+}
+
+function landscape(scene, box, shade) {
   const size = cfg.ground.halfSize * 2;
   const turf = surface(true);
   turf.repeat.setScalar(size / art.grassTile);
@@ -132,28 +228,53 @@ function landscape(scene, box) {
   scene.add(field);
 
   const leaves = batch(scene, new T.IcosahedronGeometry(1, 0), matte(0xffffff));
+  const needles = batch(scene, new T.ConeGeometry(1, 1, 7), matte(0xffffff));
   const mid = crossingZ + track.radius;
   const stands = 2 * track.radius + width / 2 + 9;
+  const slope = Math.tan(radians(cfg.camera.minElevation));
   const [low, high] = art.treeHeight;
   for (let i = 0; i < art.treeClusters; i++) {
+    const pine = random() < art.pineFraction;
+    const palette = pine ? art.pineColors : art.foliage;
+    const spread = .16 + random() * .15;
     const cx = (random() - .5) * art.forestSize;
     const cz = crossingZ + (random() - .5) * art.forestSize;
     for (let j = 0; j < art.treesPerCluster; j++) {
       const x = cx + (random() - .5) * 30, z = cz + (random() - .5) * 30;
-      if (clearance(track, { x, z }) < art.clearance) continue;
+      const distance = clearance(track, { x, z });
+      if (distance < art.clearance) continue;
       if (Math.abs(x - stands) < 8 + high && Math.abs(z - mid) < 48 + high) continue;
-      const h = low + random() * (high - low);
-      box(x, h * .25, z, h * .07, h * .5, h * .07, 0x554334);
-      const hue = .21 + random() * .1;
-      for (let k = 0; k < 5; k++) {
-        const r = h * (.2 + random() * .12);
-        const color = new T.Color().setHSL(hue, .42, .05 + random() * .08);
-        leaves.add(x + Math.cos(k * 2) * h * .16, h * (.48 + k * .065),
-          z + Math.sin(k * 2) * h * .16, r, r * 1.3, r, color, random() * Math.PI);
+      // Keep the infields low and taper the treeline towards the road, so
+      // shallow camera angles can see over the foliage to the obstacles.
+      const infield = Math.hypot(x - track.radius, z - mid) < track.radius ||
+        Math.hypot(x + track.radius, z - crossingZ + track.radius) < track.radius;
+      const size = Math.min(low + random() * (high - low), distance * slope);
+      const h = infield ? size * art.shrubHeight / high : size;
+      if (!infield) box(x, h * .25, z, h * .07, h * .5, h * .07, 0x554334);
+      shade(x, .003, z, size * .9, 1, size * .9, 0xffffff);
+      const tint = new T.Color(palette[Math.floor(random() * palette.length)]);
+      const yaw = random() * Math.PI * 2;
+      const r = size * spread;
+      if (pine && !infield) {
+        for (let k = 0; k < 3; k++) {
+          const radius = r * (1 - k * .21);
+          needles.add(x, h * (.4 + k * .19), z, radius, h * .47, radius,
+            tint.clone().multiplyScalar(.72 + k * .22), yaw + k);
+        }
+      } else {
+        for (let k = 0; k < 4; k++) {
+          const angle = yaw + k * Math.PI * 2 / 3;
+          const offset = k === 3 ? 0 : r * .65;
+          const y = h * (infield ? .22 + k * .1 : .5 + k * .075);
+          const ry = h * ((infield ? .45 : .26) + random() * .1);
+          leaves.add(x + Math.cos(angle) * offset, y, z + Math.sin(angle) * offset,
+            r, ry, r, tint.clone().multiplyScalar(.68 + k * .16), angle);
+        }
       }
     }
   }
   leaves.flush();
+  needles.flush();
 
   // Stepped grandstands with cantilever roofs, well outside the outer bend.
   const x = stands;
@@ -172,7 +293,7 @@ function landscape(scene, box) {
   }
 }
 
-function markings(scene, box) {
+function markings(scene, box, shade) {
   const stripe = texture(256, 128, (ctx, w, h) => {
     ctx.fillStyle = '#272931';
     ctx.fillRect(0, 0, w, h);
@@ -202,10 +323,14 @@ function markings(scene, box) {
     }
   });
   ramp.repeat.y = -1;
-  const ramps = batch(scene, new T.BoxGeometry(), matte(0xffffff, ramp));
-  const walls = batch(scene, new T.BoxGeometry(), matte(0xffffff, stripe));
+  // Keep the warning patterns legible on faces turned away from the sun.
+  const warning = map => batch(scene, new T.BoxGeometry(), new T.MeshLambertMaterial({
+    map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: art.warningFill, fog: false,
+  }));
+  const ramps = warning(ramp), walls = warning(stripe);
   for (const { kind, center: p, half: s, yaw, pitch } of obstacleBoxes(track)) {
     if (kind !== 'barrier') {
+      if (kind === 'wall') shade(p.x, .023, p.z, s.x * 3, 1, s.z * 2 + 2, 0xffffff, yaw);
       (kind === 'wall' ? walls : ramps).add(p.x, p.y, p.z, s.x*2, s.y*2, s.z*2, 0xffffff, yaw, pitch);
       continue;
     }
@@ -232,26 +357,26 @@ function markings(scene, box) {
       box(-along, .04, crossingZ + side, .35, .02, 3, 0xffdc65, -Math.PI / 2 - side * Math.PI / 4);
     }
   }
+  // One shared frame geometry, one independently colourable material per gate.
+  const height = art.gateHeight;
+  const frame = mergeGeometries([
+    ...[-1, 1].map(side => new T.CylinderGeometry(.22, .35, height, 8).translate(side * width/2, height/2, 0)),
+    new T.BoxGeometry(width + 1, .85, 1.25).translate(0, height, 0),
+  ]);
   return checkpoints(track).map((gate, index) => {
     const yaw = radians(gate.heading);
-    const height = art.gateHeight;
-    const material = new T.MeshPhongMaterial({ color: 0xe8ecf2 });
-    const group = new T.Group();
+    const material = new T.MeshBasicMaterial({ color: 0xe8ecf2, fog: false });
+    const arch = new T.Mesh(frame, material);
+    arch.castShadow = true;
+    arch.position.set(gate.x, 0, gate.z);
+    arch.rotation.y = yaw;
+    scene.add(arch);
     for (const side of [-1, 1]) {
-      const x = side * width / 2;
-      const post = new T.Mesh(new T.CylinderGeometry(.22, .35, height, 8), material);
-      post.position.set(x, height/2, 0);
-      post.castShadow = true;
-      group.add(post);
-      box(gate.x + x*Math.cos(yaw), .9, gate.z - x*Math.sin(yaw), 1, 1.8, 1, 0x303844, yaw);
+      const offset = side * width / 2;
+      const x = gate.x + offset*Math.cos(yaw), z = gate.z - offset*Math.sin(yaw);
+      box(x, .9, z, 1, 1.8, 1, 0x303844, yaw);
+      shade(x, .023, z, 3, 1, 3, 0xffffff, yaw);
     }
-    const beam = new T.Mesh(new T.BoxGeometry(width + 1, .85, 1.25), material);
-    beam.position.y = height;
-    beam.castShadow = true;
-    group.add(beam);
-    group.position.set(gate.x, 0, gate.z);
-    group.rotation.y = yaw;
-    scene.add(group);
 
     const finish = index === track.checkpoints.length - 1;
     const cells = 20;
@@ -274,37 +399,42 @@ function markings(scene, box) {
 
 export function buildCircuit(scene) {
   T.MathUtils.seededRandom(art.seed);
-  const sky = texture(512, 256, (ctx, w, h) => {
-    const gradient = ctx.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, '#397abc');
-    gradient.addColorStop(.45, '#d5efff');
-    gradient.addColorStop(.5, '#fff8db');
-    gradient.addColorStop(.56, '#657451');
-    gradient.addColorStop(1, '#303935');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, w, h);
-  });
-  sky.mapping = T.EquirectangularReflectionMapping;
-  scene.background = scene.environment = sky;
-  const sun = new T.DirectionalLight(0xffedd2, art.sunIntensity);
+  scene.background = scene.environment = skyMap();
+
+  // Three measures fog along the camera's view axis. Keep the crossing in
+  // clear air even when the camera pulls back, pans or switches to the cabin.
+  const center = new T.Vector3();
+  const { color, start, span } = art.haze;
+  scene.fog = new T.Fog(color, start, start + span);
+  scene.onBeforeRender = (renderer, scene, camera) => {
+    center.set(0, 0, crossingZ).applyMatrix4(camera.matrixWorldInverse);
+    scene.fog.near = Math.max(start, -center.z);
+    scene.fog.far = scene.fog.near + span;
+  };
+
+  const sun = new T.DirectionalLight(art.sunColor, art.sunIntensity);
   const extent = art.shadowExtent;
   Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, far: 2 * Math.hypot(...art.sun) });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.mapSize.setScalar(art.shadowSize);
-  sun.shadow.normalBias = .085;
+  sun.shadow.normalBias = art.shadowNormalBias;
+  sun.shadow.radius = art.shadowRadius;
   sun.castShadow = true;
-  scene.add(sun, sun.target, new T.HemisphereLight(0xd9efff, 0x877957, art.skyIntensity));
+  scene.add(sun, sun.target, new T.HemisphereLight(art.skyColor, art.groundColor, art.skyIntensity));
 
   const boxes = batch(scene, new T.BoxGeometry(), matte(0xffffff));
-  landscape(scene, boxes.add);
+  const shade = contacts(scene);
+  landscape(scene, boxes.add, shade.add);
   ribbon(scene, width + 5, .01, matte(0xd4bd99, texture(128, 128, (ctx, w, h) => {
     ctx.fillStyle = "#e3dece";
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = "#67554955";
     for (let i = 0; i < 5000; i++) ctx.fillRect(random()*w, random()*h, 1, 1);
-  })), art.asphaltTile);
-  ribbon(scene, width, .02, matte(0xffffff, surface(false)), art.asphaltTile);
-  const gates = markings(scene, boxes.add);
+  })), matte(0xd4bd99));
+  const asphalt = surface(false);
+  ribbon(scene, width, .02, matte(0xffffff, roadPaint(asphalt.image)), matte(0xffffff, asphalt));
+  const gates = markings(scene, boxes.add, shade.add);
   boxes.flush();
+  shade.flush(false);
   return { gates, sun };
 }
