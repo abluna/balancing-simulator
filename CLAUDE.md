@@ -21,9 +21,9 @@ wires the switch and links, and shares the selection with the game, training and
 Keep the original config's JSON identical, including key order, for saved drivers.
 The original training and lap keys are `booster-car-drivers-2` and `booster-car-best-eight-1`.
 The long track uses `booster-car-drivers-long-1` and `booster-car-best-long-1`.
-Replace the `null` placeholder in `game/long-driver.json` with the long training save's
+`game/long-driver.json` holds a trained long-track save
 `{ round, best, search }` to seed watching and training when no valid save exists or after
-Start over. The original has no seed. See `test/tracks.test.js`, `test/track.test.js`
+Start over. The original has no seed. See `test/tracks.test.js`, `test/long-driver.test.js`, `test/track.test.js`
 and `test/progress.test.js`.
 
 On both tracks, checkpoints and obstacle `at` values are metres from the +z pass
