@@ -106,7 +106,13 @@
   },
   "cockpit": {
     "eye": { "x": 0.26, "y": 0.66, "z": -0.2 },
-    "fov": 74, "near": 0.12, "down": 0.06, "steeringRatio": 4
+    "fov": 74, "near": 0.12, "down": 0.12, "steeringRatio": 4,
+    "minAspect": 1.18, "panelFraction": 0.28, "dashExtent": 0.81, "verticalOffset": 0.085,
+    "wheel": { "y": 0.208, "z": 0.319, "tilt": 0.26, "radius": 0.176, "grip": 0.021 },
+    "cluster": { "y": 0.446, "z": 0.472, "width": 0.322, "height": 0.112, "tilt": 0.255 },
+    "navigation": { "x": -0.105, "y": 0.452, "z": 0.46, "width": 0.288, "height": 0.128, "tilt": 0.22, "yaw": -0.13 },
+    "leather": "#25272a", "thread": "#b09576", "satin": "#9a9da2",
+    "stitchPitch": 0.008, "grain": 0.17, "hoodReflection": 0.16
   },
   "insight": { "hz": 15, "inputLines": 24, "outputLines": 14 },
   "evolve": {
