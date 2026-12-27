@@ -71,6 +71,7 @@
     "sideBurn": 8,
     "refill": 35
   },
+  "player": { "fuelFactor": 5 },
   "render": {
     "pixelRatioLimit": 1.5,
     "sun": [155, 190, -110],

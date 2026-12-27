@@ -40,9 +40,10 @@ uses 31 inputs. It has nine outputs. The last two, slide and yaw,
 work the four side boosters (`sideThrottles` in `game/car.js`). `progress.js` pads training saved
 before those existed, so keep new outputs last.
 
-`game/endless-drivers.json` holds one driver per track trained with `car.endless` (unlimited
-fuel), watched with its own button and checked by `test/endless-drivers.test.js`. The
-player also drives with unlimited fuel; training and the evolved driver do not.
+The player's tank is `player.fuelFactor` times `boost.fuel` (`car.tank`). The fuel sense reads
+full above a normal tank. `game/big-tank-drivers.json` holds one driver per track for that tank,
+watched with its own button and checked by `test/big-tank-drivers.test.js`. Training and the
+evolved driver have the normal tank. The `player` block is not part of the saved-training key.
 
 ## Tech stack
 Plain JavaScript (ES modules) + HTML canvas for the interactive sim; stdlib-only Python in `tools/` for offline tuning. The simulator has no dependencies; `game/` uses `three` and `@dimforge/rapier3d-compat`, loaded in the browser from `node_modules` through an import map. Needs JSON import attributes: Node >= 20.10 for tests, and a recent browser (Chrome 123+, Safari 17.2+, Firefox 138+). Node's built-in test runner / unittest.

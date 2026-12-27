@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import cfg, { bestKey, setupTrack } from './config.js';
-import endlessDrivers from './endless-drivers.json' with { type: 'json' };
+import bigTankDrivers from './big-tank-drivers.json' with { type: 'json' };
 import { createWorld, createCar, NO_INPUT } from './car.js';
 import { outline } from './track.js';
 import { controlCamera } from './controls.js';
@@ -28,10 +28,11 @@ async function main() {
   // A ghost car drives the same as any other when it is alone, and matches training.
   let world = createWorld(RAPIER, cfg);
   let car = createCar(RAPIER, world, cfg, { ghost: true });
-  car.endless = true; // for the player; the driver keeps the fuel it trained with
+  const bigTank = cfg.boost.fuel * cfg.player.fuelFactor;
+  car.tank = bigTank; // for the player; the evolved driver keeps the tank it trained with
   let driver = null;
   let watching = false;
-  let unlimited = false; // watching the driver trained with unlimited fuel
+  let extra = false; // watching a driver with the bigger tank
   let ticks = 0; // steps since the watched run began
   let decision = NO_INPUT; // what the driver is holding
   let run; // the watched run's progress
@@ -117,7 +118,7 @@ async function main() {
       world = createWorld(RAPIER, cfg);
       car = createCar(RAPIER, world, cfg, { ghost: true });
     }
-    car.endless = !watching || unlimited;
+    car.tank = !watching || extra ? bigTank : cfg.boost.fuel;
     respawn();
   }
 
@@ -132,28 +133,28 @@ async function main() {
   loadDriver();
   addEventListener('focus', loadDriver);
   addEventListener('pageshow', loadDriver);
-  const endlessButton = document.getElementById('watch-endless');
+  const bigTankButton = document.getElementById('watch-big-tank');
   watchButton.addEventListener('click', () => {
     watchButton.blur(); // or Space would press it again
-    const stop = watching && !unlimited;
+    const stop = watching && !extra;
     watch(false);
     loadDriver();
     if (!stop && driver) watch(true);
   });
-  endlessButton.addEventListener('click', () => {
-    endlessButton.blur();
-    const stop = watching && unlimited;
+  bigTankButton.addEventListener('click', () => {
+    bigTankButton.blur();
+    const stop = watching && extra;
     watch(false);
     if (stop) return;
-    driver = endlessDrivers[cfg.trackName ?? 'original'];
+    driver = bigTankDrivers[cfg.trackName ?? 'original'];
     watch(true, true);
   });
 
-  function watch(on, endless = false) {
+  function watch(on, big = false) {
     watching = on;
-    unlimited = on && endless;
-    watchButton.textContent = on && !endless ? 'Stop watching' : 'Watch evolved driver';
-    endlessButton.textContent = unlimited ? 'Stop watching' : 'Watch unlimited-fuel driver';
+    extra = on && big;
+    watchButton.textContent = on && !big ? 'Stop watching' : 'Watch evolved driver';
+    bigTankButton.textContent = extra ? 'Stop watching' : 'Watch big-tank driver';
     restart();
   }
 
@@ -164,7 +165,7 @@ async function main() {
     if (why === 'finished') {
       const lap = race.time;
       restart();
-      const who = unlimited ? 'unlimited-fuel' : 'evolved';
+      const who = extra ? 'big-tank' : 'evolved';
       finishBox.textContent = `The ${who} driver finished in ${formatTime(lap)}.`;
       finishBox.hidden = false;
     } else if (why) {
@@ -226,7 +227,7 @@ async function main() {
     }
     renderer.render(scene, cabin.root.visible ? cabin.camera : camera);
     speedText.textContent = Math.round(Math.abs(car.speed()) * 3.6);
-    fuelBar.style.width = `${(100 * car.fuel) / cfg.boost.fuel}%`;
+    fuelBar.style.width = `${(100 * car.fuel) / car.tank}%`;
     requestAnimationFrame(frame);
   }
 

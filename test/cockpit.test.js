@@ -97,7 +97,7 @@ test('only changed readouts repaint and the marker follows the printed circuit',
   const map = root.getObjectByName('Circuit map').material.map;
   const marker = root.getObjectByName('Location');
   const wheel = root.getObjectByName('Steering wheel');
-  const car = { speed: () => -10, fuel: cfg.boost.fuel, at: 0, vehicle: { wheelSteering: () => .3 } };
+  const car = { speed: () => -10, fuel: cfg.boost.fuel, tank: cfg.boost.fuel, at: 0, vehicle: { wheelSteering: () => .3 } };
   sync(group, car);
   assert.ok(canvas.labels.includes('36') && canvas.labels.includes('100%'));
   assert.equal(wheel.rotation.z, -.3 * cfg.cockpit.steeringRatio);
