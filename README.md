@@ -27,6 +27,10 @@ walls, and weave past eight half walls and posts. Get ready to jump again soon a
 Falling into either gap or touching down off the road returns you to your last checkpoint while
 the clock keeps running. The browser saves your best figure-eight time separately from oval times.
 
+The button at the top left switches to a longer 1,155 m figure-eight (`?track=long`) with eight
+jumps, twelve obstacles to steer around and eleven checkpoints. It keeps its own best time and
+training, and comes with a trained driver.
+
 ```bash
 npm install
 npm start
@@ -54,13 +58,14 @@ Then open http://localhost:8000/game/.
 (`game/endless-drivers.json`). When you drive, fuel is unlimited. The evolved driver, and training, have a limited tank:
 it refills while at least two wheels are on the ground and neither the jump nor the rear booster is
 firing; the side boosters can stay on. Tuning numbers
-and the track layout are in `game/config.json`.
+and the original track are in `game/config.json`; the long track is in `game/long-track.json`.
 
 ### Training a driver
 
 At http://localhost:8000/game/train.html, 100 cars at a time learn to drive the track with a small neural
 network. Press **Max** for full speed. Each run has a three-minute limit in simulated time.
-The browser keeps learned weights across track changes and clears scores from the old layout. Back in the game, **Watch evolved driver** replays the best one. In the driver's view a panel
+If the original track changes, the browser keeps the learned weights and clears the old scores;
+the long track instead starts again from its shipped driver. Back in the game, **Watch evolved driver** replays the best one. In the driver's view a panel
 shows what the network senses and which controls it is using.
 
 ## Controls

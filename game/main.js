@@ -164,7 +164,8 @@ async function main() {
     if (why === 'finished') {
       const lap = race.time;
       restart();
-      finishBox.textContent = `The evolved driver finished in ${formatTime(lap)}.`;
+      const who = unlimited ? 'unlimited-fuel' : 'evolved';
+      finishBox.textContent = `The ${who} driver finished in ${formatTime(lap)}.`;
       finishBox.hidden = false;
     } else if (why) {
       restart();
