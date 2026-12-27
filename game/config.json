@@ -74,19 +74,39 @@
   "render": {
     "pixelRatioLimit": 1.5,
     "sun": [155, 190, -110],
-    "sunIntensity": 2.35,
-    "skyIntensity": 1.55,
+    "sunColor": "#ffdfb2", "sunIntensity": 2.85,
+    "skyColor": "#bddfff", "groundColor": "#928571", "skyIntensity": 1.42,
+    "sky": {
+      "zenith": "#21589e", "horizon": "#fff1d5",
+      "cloudCover": 0.46, "sunRadius": 0.014
+    },
+    "haze": { "color": "#dae7eb", "start": 45, "span": 760 },
     "shadowSize": 2048,
     "shadowExtent": 215,
+    "shadowNormalBias": 0.035, "shadowRadius": 0.8,
+    "contactOpacity": 0.48, "warningFill": 0.24,
     "seed": 284,
     "grassTile": 110,
     "asphaltTile": 24,
+    "grassNoise": [29, 29, 29, 29, 68],
+    "asphaltNoise": [14, 14, 14, 36, 84],
+    "curbWear": 0.24,
+    "pineFraction": 0.34, "shrubHeight": 2.2,
+    "foliage": ["#436534", "#67823b", "#78954a", "#527841", "#889446"],
+    "pineColors": ["#25544b", "#315f48", "#3f704f"],
     "treeClusters": 155,
     "treesPerCluster": 9,
     "treeHeight": [4, 10],
     "forestSize": 430, "clearance": 17,
     "gateHeight": 6,
     "paint": "#ff3914",
+    "exterior": {
+      "paint": "#11151c", "glass": "#172d40", "cladding": "#30353b",
+      "alloy": "#888f97", "spring": "#dc882c",
+      "roughness": 0.24, "metalness": 0.42, "trimRoughness": 0.78,
+      "height": 1.76, "hoodY": 0.36, "archGap": 0.024,
+      "treadCount": 20, "nozzleSegments": 12
+    },
     "rearJetLength": 3.6,
     "liftJetLength": 1.6,
     "sideJetLength": 1.4,
@@ -99,7 +119,13 @@
   },
   "cockpit": {
     "eye": { "x": 0.26, "y": 0.66, "z": -0.2 },
-    "fov": 74, "near": 0.12, "down": 0.06, "steeringRatio": 4
+    "fov": 74, "near": 0.12, "down": 0.12, "steeringRatio": 4,
+    "minAspect": 1.18, "panelFraction": 0.28, "dashExtent": 0.81, "verticalOffset": 0.085,
+    "wheel": { "y": 0.208, "z": 0.319, "tilt": 0.26, "radius": 0.176, "grip": 0.021 },
+    "cluster": { "y": 0.446, "z": 0.472, "width": 0.322, "height": 0.112, "tilt": 0.255 },
+    "navigation": { "x": -0.105, "y": 0.452, "z": 0.46, "width": 0.288, "height": 0.128, "tilt": 0.22, "yaw": -0.13 },
+    "leather": "#25272a", "thread": "#b09576", "satin": "#9a9da2",
+    "stitchPitch": 0.008, "grain": 0.17, "hoodReflection": 0.16
   },
   "insight": { "hz": 15, "inputLines": 24, "outputLines": 14 },
   "evolve": {

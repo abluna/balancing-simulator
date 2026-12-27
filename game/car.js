@@ -117,6 +117,7 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
       return car.at;
     },
     fuel: boost.fuel,
+    endless: false, // if set, boosting costs no fuel
     wheelBoost: [0, 0, 0, 0],
     sideBoost: [0, 0, 0, 0],
     rearBoost: 0,
@@ -203,8 +204,8 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
       return;
     }
     // On the last drop every booster gets the same share of what is left.
-    const share = Math.min(1, car.fuel / burn);
-    car.fuel = Math.max(0, car.fuel - burn);
+    const share = car.endless ? 1 : Math.min(1, car.fuel / burn);
+    if (!car.endless) car.fuel = Math.max(0, car.fuel - burn);
     car.wheelBoost = wheels.map((u) => u * share);
     car.sideBoost = sides.map((u) => u * share);
     car.rearBoost = rear * share;

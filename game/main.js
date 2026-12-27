@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import cfg from './config.json' with { type: 'json' };
+import cfg, { bestKey, setupTrack } from './config.js';
+import endlessDrivers from './endless-drivers.json' with { type: 'json' };
 import { createWorld, createCar, NO_INPUT } from './car.js';
 import { outline } from './track.js';
 import { controlCamera } from './controls.js';
@@ -10,7 +11,6 @@ import { foul } from './foul.js';
 import { createRun } from './run.js';
 import { readInput, isShortcut, takesWheel } from './input.js';
 import { sense, think } from './brain.js';
-import { createProgress } from './progress.js';
 
 import { buildCockpit } from './cockpit.js';
 import { createInsight } from './insight.js';
@@ -23,17 +23,20 @@ const DRIVE_KEYS = new Set([
 ]);
 
 async function main() {
+  const progress = await setupTrack();
   await RAPIER.init();
   // A ghost car drives the same as any other when it is alone, and matches training.
   let world = createWorld(RAPIER, cfg);
   let car = createCar(RAPIER, world, cfg, { ghost: true });
+  car.endless = true; // for the player; the driver keeps the fuel it trained with
   let driver = null;
   let watching = false;
+  let unlimited = false; // watching the driver trained with unlimited fuel
   let ticks = 0; // steps since the watched run began
   let decision = NO_INPUT; // what the driver is holding
   let run; // the watched run's progress
   const race = createRace(cfg.track, cfg.start);
-  const best = createBest(() => localStorage, 'booster-car-best-eight-1');
+  const best = createBest(() => localStorage, bestKey);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, cfg.render.pixelRatioLimit));
@@ -64,6 +67,7 @@ async function main() {
   addEventListener('keydown', (e) => {
     // A shortcut can swallow the keyup of a held key, so let go of everything.
     if (isShortcut(e)) return keys.clear();
+    if ((e.code === 'Enter' || e.code === 'Space') && e.target.matches?.('button, a')) return;
     if (e.code === 'KeyC' && !e.repeat) view.click();
     if (!DRIVE_KEYS.has(e.code)) return;
     e.preventDefault();
@@ -113,6 +117,7 @@ async function main() {
       world = createWorld(RAPIER, cfg);
       car = createCar(RAPIER, world, cfg, { ghost: true });
     }
+    car.endless = !watching || unlimited;
     respawn();
   }
 
@@ -120,22 +125,35 @@ async function main() {
   // Training in another tab may have saved a better driver since.
   function loadDriver() {
     if (watching) return;
-    driver = createProgress(() => localStorage, cfg).load().best;
+    driver = progress.load().best;
     watchButton.disabled = !driver;
     watchButton.title = driver ? '' : 'Train a driver first';
   }
   loadDriver();
   addEventListener('focus', loadDriver);
   addEventListener('pageshow', loadDriver);
+  const endlessButton = document.getElementById('watch-endless');
   watchButton.addEventListener('click', () => {
     watchButton.blur(); // or Space would press it again
+    const stop = watching && !unlimited;
+    watch(false);
     loadDriver();
-    if (driver) watch(!watching);
+    if (!stop && driver) watch(true);
+  });
+  endlessButton.addEventListener('click', () => {
+    endlessButton.blur();
+    const stop = watching && unlimited;
+    watch(false);
+    if (stop) return;
+    driver = endlessDrivers[cfg.trackName ?? 'original'];
+    watch(true, true);
   });
 
-  function watch(on) {
+  function watch(on, endless = false) {
     watching = on;
-    watchButton.textContent = on ? 'Stop watching' : 'Watch evolved driver';
+    unlimited = on && endless;
+    watchButton.textContent = on && !endless ? 'Stop watching' : 'Watch evolved driver';
+    endlessButton.textContent = unlimited ? 'Stop watching' : 'Watch unlimited-fuel driver';
     restart();
   }
 
@@ -146,7 +164,8 @@ async function main() {
     if (why === 'finished') {
       const lap = race.time;
       restart();
-      finishBox.textContent = `The evolved driver finished in ${formatTime(lap)}.`;
+      const who = unlimited ? 'unlimited-fuel' : 'evolved';
+      finishBox.textContent = `The ${who} driver finished in ${formatTime(lap)}.`;
       finishBox.hidden = false;
     } else if (why) {
       restart();

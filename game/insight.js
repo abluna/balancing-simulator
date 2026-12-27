@@ -1,4 +1,4 @@
-import cfg from './config.json' with { type: 'json' };
+import cfg from './config.js';
 import { sense } from './brain.js';
 import { WHEELS } from './car.js';
 import { readings, strongest } from './senses.js';
