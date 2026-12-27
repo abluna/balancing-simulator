@@ -8,9 +8,5 @@
   "scripts": {
     "start": "python3 -m http.server 8000 --bind 127.0.0.1",
     "test": "node --test"
-  },
-  "dependencies": {
-    "@dimforge/rapier3d-compat": "^0.21.0",
-    "three": "^0.188.0"
   }
 }
