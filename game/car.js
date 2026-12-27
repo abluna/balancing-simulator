@@ -117,7 +117,7 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
       return car.at;
     },
     fuel: boost.fuel,
-    endless: false, // if set, boosting costs no fuel
+    tank: boost.fuel, // how much fuel it holds
     wheelBoost: [0, 0, 0, 0],
     sideBoost: [0, 0, 0, 0],
     rearBoost: 0,
@@ -164,7 +164,7 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
       body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       body.setAngvel({ x: 0, y: 0, z: 0 }, true);
       car.at = cfg.track && (spawn.at ?? roadDistance(cfg.track, spawn));
-      car.fuel = boost.fuel;
+      car.fuel = car.tank;
       car.wheelBoost = [0, 0, 0, 0];
       car.sideBoost = [0, 0, 0, 0];
       car.rearBoost = 0;
@@ -195,7 +195,7 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
     // On the ground the tank refills unless a lift or rear booster is firing. The
     // side boosters draw on it all the same.
     if (total(wheels) + rear === 0 && car.grounded() >= 2) {
-      car.fuel = Math.min(boost.fuel, car.fuel + boost.refill * cfg.dt);
+      car.fuel = Math.min(car.tank, car.fuel + boost.refill * cfg.dt);
     }
     if (burn === 0) {
       car.wheelBoost = wheels;
@@ -204,8 +204,8 @@ export function createCar(RAPIER, world, cfg, { ghost = false } = {}) {
       return;
     }
     // On the last drop every booster gets the same share of what is left.
-    const share = car.endless ? 1 : Math.min(1, car.fuel / burn);
-    if (!car.endless) car.fuel = Math.max(0, car.fuel - burn);
+    const share = Math.min(1, car.fuel / burn);
+    car.fuel = Math.max(0, car.fuel - burn);
     car.wheelBoost = wheels.map((u) => u * share);
     car.sideBoost = sides.map((u) => u * share);
     car.rearBoost = rear * share;

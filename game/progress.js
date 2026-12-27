@@ -23,7 +23,7 @@ export function createProgress(getStorage, cfg, initial = null) {
   }
   // Everything that decides how a driver drives and scores: all but the drawing,
   // and the settings that only steer the search or the page.
-  const { trackName, render, camera, cockpit, insight, evolve: _, ...world } = cfg;
+  const { trackName, player, render, camera, cockpit, insight, evolve: _, ...world } = cfg;
   const key = trackInfo(trackName).driverKey;
   const { population, seed, sigma, boosterTrim, rearAfterLaps, speeds, faintOpacity, maxChunk, marker, ...rules } = evolve;
   const track = JSON.stringify([world, rules]);

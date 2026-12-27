@@ -113,7 +113,7 @@ export function sense(car, cfg) {
     Math.sin(turn),
     Math.cos(turn),
     car.grounded() / 4,
-    car.fuel / boost.fuel,
+    Math.min(1, car.fuel / boost.fuel), // a bigger tank reads as full until it is down to a normal one
     p.y / HEIGHT_SCALE,
     v.y / CLIMB_SCALE,
     forward.y / TILT_SCALE,

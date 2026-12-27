@@ -66,7 +66,7 @@ function instruments(canvas) {
   }
   function update(car) {
     const speed = Math.round(Math.abs(car.speed()) * 3.6);
-    const fuel = Math.round(100 * car.fuel / cfg.boost.fuel);
+    const fuel = Math.round(100 * car.fuel / car.tank);
     if (!ctx || (speed === lastSpeed && fuel === lastFuel)) return;
     lastSpeed = speed;
     lastFuel = fuel;
